@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+dist/
+build/work/
+build/output/
+*.spec.bak
+*.log
+*.db
+*.db-shm
+*.db-wal
+.idea/
+.vscode/

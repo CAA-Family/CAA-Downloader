@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CAA Downloader</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <div class="brand">
+        <span class="logo">CAA</span>
+        <div>
+          <div class="title">CAA Downloader</div>
+          <div class="subtitle" id="statusText">Checking connection...</div>
+        </div>
+      </div>
+      <span class="status-dot" id="statusDot"></span>
+    </div>
+
+    <div class="card">
+      <label class="toggle-row">
+        <span>Intercept browser downloads</span>
+        <input type="checkbox" id="chkEnabled">
+        <span class="slider"></span>
+      </label>
+      <div class="hint">Hold <strong>Alt</strong> while clicking any link to download with the browser instead.</div>
+    </div>
+
+    <div class="card">
+      <div class="field">
+        <label for="inpMinSize">Minimum file size to intercept (MB)</label>
+        <input type="number" id="inpMinSize" min="0" max="10000" value="1">
+      </div>
+      <div class="field">
+        <label for="inpExts">File extensions (comma separated)</label>
+        <textarea id="inpExts" rows="2"></textarea>
+      </div>
+    </div>
+
+    <details class="card" id="manualRpcDetails">
+      <summary style="cursor:pointer;font-size:12px;font-weight:600;color:#94A3B8;">Manual Connection (Advanced)</summary>
+      <div class="field" style="margin-top:8px;">
+        <label for="inpPort">Connection Port</label>
+        <input type="number" id="inpPort" min="1024" max="65535" value="16890">
+      </div>
+      <div class="field">
+        <label for="inpToken">Access Key (manual mode only)</label>
+        <input type="password" id="inpToken" placeholder="Not needed in automatic mode">
+      </div>
+    </details>
+
+    <div class="actions">
+      <button id="btnSave" class="btn-primary">Save & Test Connection</button>
+    </div>
+  </div>
+  <script src="popup.js"></script>
+</body>
+</html>

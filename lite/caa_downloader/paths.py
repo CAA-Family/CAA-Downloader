@@ -1,0 +1,138 @@
+# -*- coding: utf-8 -*-
+"""PyInstaller-safe path and bundled resource resolution."""
+
+import os
+import sys
+from typing import Optional
+
+
+def is_frozen() -> bool:
+    """True when running inside a PyInstaller / frozen executable."""
+    return bool(getattr(sys, "frozen", False))
+
+
+def exe_dir() -> str:
+    """Directory next to the running .exe (frozen) or project root (source)."""
+    if is_frozen():
+        return os.path.dirname(os.path.abspath(sys.executable))
+    # caa_downloader/paths.py -> project root is parent of caa_downloader/
+    return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def bundle_dir() -> str:
+    """PyInstaller extraction directory (_MEIPASS) when frozen --onefile, else exe_dir."""
+    if is_frozen():
+        meipass = getattr(sys, "_MEIPASS", None)
+        if meipass:
+            return os.path.abspath(meipass)
+    return exe_dir()
+
+
+def app_dir() -> str:
+    """Backward-compatible alias for the application root directory."""
+    return exe_dir()
+
+
+def main_executable() -> str:
+    """
+    Resolve the primary GUI executable path when frozen (`CAA Downloader.exe`),
+    even when invoked from the companion `caa_native_host.exe` helper process.
+    """
+    if is_frozen():
+        cur = os.path.abspath(sys.executable)
+        if os.path.basename(cur).lower() != "caa downloader lite.exe":
+            sibling = os.path.join(os.path.dirname(cur), "CAA Downloader Lite.exe")
+            if os.path.isfile(sibling):
+                return sibling
+        return cur
+    return os.path.abspath(sys.executable)
+
+
+def native_host_executable() -> Optional[str]:
+    """Locate the compiled console-subsystem `caa_native_host.exe` helper next to the frozen app."""
+    if not is_frozen():
+        return None
+    for d in (exe_dir(), bundle_dir()):
+        cand = os.path.join(d, "caa_native_host.exe")
+        if os.path.isfile(cand):
+            return os.path.abspath(cand)
+    return None
+
+
+def find_resource_dir(dirname: str) -> Optional[str]:
+    """Locate a bundled resource directory (e.g. `browser_extension`) across exe_dir and _MEIPASS."""
+    if not dirname:
+        return None
+    if os.path.isabs(dirname) and os.path.isdir(dirname):
+        return dirname
+    seen = set()
+    for d in (exe_dir(), bundle_dir()):
+        if not d:
+            continue
+        norm = os.path.normcase(os.path.abspath(d))
+        if norm in seen:
+            continue
+        seen.add(norm)
+        cand = os.path.join(d, dirname)
+        if os.path.isdir(cand):
+            return cand
+    return None
+
+
+def ensure_dir(path: str) -> str:
+    os.makedirs(path, exist_ok=True)
+    return path
+
+
+def platform_config_dir(app_name: str = "caa_downloader_lite") -> str:
+    """
+    Resolve writable user data directory.
+    Supports Portable Mode when a 'portable.flag' file exists next to the executable/script.
+    """
+    portable_flag = os.path.join(exe_dir(), "portable.flag")
+    if os.path.isfile(portable_flag):
+        return os.path.join(exe_dir(), "data")
+    home = os.path.expanduser("~")
+    if sys.platform.startswith("win"):
+        base = os.environ.get("APPDATA", os.path.join(home, "AppData", "Roaming"))
+        return os.path.join(base, app_name)
+    if sys.platform == "darwin":
+        return os.path.join(home, "Library", "Application Support", app_name)
+    return os.path.join(home, ".config", app_name)
+
+
+def find_resource(filename: str) -> Optional[str]:
+    """Locate a bundled or user-supplied asset across exe dir, PyInstaller _MEIPASS, and config dir."""
+    if not filename:
+        return None
+    if os.path.isabs(filename) and os.path.exists(filename):
+        return filename
+    search_dirs = [exe_dir(), bundle_dir(), platform_config_dir()]
+    seen = set()
+    for d in search_dirs:
+        if not d:
+            continue
+        norm = os.path.normcase(os.path.abspath(d))
+        if norm in seen:
+            continue
+        seen.add(norm)
+        cand = os.path.join(d, filename)
+        if os.path.isfile(cand):
+            return cand
+    return None
+
+
+def _find_bundled_binary(base_name: str) -> Optional[str]:
+    names = [f"{base_name}.exe", base_name] if sys.platform.startswith("win") else [base_name]
+    search_dirs = [exe_dir(), bundle_dir()]
+    seen = set()
+    for d in search_dirs:
+        norm = os.path.normcase(os.path.abspath(d))
+        if norm in seen:
+            continue
+        seen.add(norm)
+        for n in names:
+            p = os.path.join(d, n)
+            if os.path.isfile(p):
+                return p
+    return None

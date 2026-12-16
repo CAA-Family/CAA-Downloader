@@ -1,0 +1,119 @@
+# -*- coding: utf-8 -*-
+"""Lite Settings persistence (JSON + SQLite WAL)."""
+
+import dataclasses
+from dataclasses import asdict, dataclass, field
+import json
+import os
+import secrets
+from typing import List, Optional
+
+from caa_downloader.constants import DEFAULT_USER_AGENT, HISTORY_CAP
+from caa_downloader.paths import ensure_dir, platform_config_dir
+from caa_downloader.storage.database import StateDatabase
+from caa_downloader.storage.logger import get_logger
+
+log = get_logger("storage.config")
+
+
+def default_downloads_dir() -> str:
+    return os.path.join(os.path.expanduser("~"), "Downloads")
+
+
+@dataclass
+class Settings:
+    download_dir: str = field(default_factory=default_downloads_dir)
+    concurrent_limit: int = 2
+    theme: str = "frosted_daylight"       # frosted_daylight | modern_carbon
+    language: str = "en"                  # en | fa | tr | az
+    default_rate_limit_kbps: int = 0
+    global_rate_limit_kbps: int = 0
+    max_connections: int = 8
+    per_host_limit: int = 8
+    temp_dir: str = ""
+    conflict_policy: str = "rename"       # rename | overwrite | skip
+    clipboard_watch: bool = False
+    notify: bool = True
+    proxy_mode: str = "system"            # system | custom | browser | none
+    proxy_protocol: str = "http"
+    proxy_host: str = ""
+    proxy_port: str = ""
+    proxy_user: str = ""
+    proxy_pass: str = ""
+    user_agent: str = DEFAULT_USER_AGENT
+    rpc_enabled: bool = True
+    rpc_port: int = 16890
+    rpc_token: str = ""
+    rpc_silent_start: bool = False
+    browser_exception_domains: List[str] = field(default_factory=list)
+
+
+@dataclass
+class HistoryEntry:
+    id: str
+    url: str
+    title: str
+    filepath: str
+    status: str
+    timestamp: float
+    error_message: str = ""
+    is_playlist: bool = False
+
+
+class ConfigManager:
+    def __init__(self, base_dir: Optional[str] = None):
+        self.base_dir = base_dir or platform_config_dir()
+        ensure_dir(self.base_dir)
+        self.config_path = os.path.join(self.base_dir, "config.json")
+        self.db_path = os.path.join(self.base_dir, "state.db")
+        self.db = StateDatabase(self.db_path)
+        self.first_run = not os.path.exists(self.config_path)
+        self.settings = Settings()
+        self.load()
+
+    def load(self):
+        if os.path.exists(self.config_path):
+            try:
+                with open(self.config_path, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                known = {fl.name for fl in dataclasses.fields(Settings)}
+                filtered = {k: v for k, v in data.items() if k in known}
+                self.settings = Settings(**filtered)
+            except Exception as e:
+                log.warning("Failed to load config.json: %s", e)
+        if self.settings.theme not in ("frosted_daylight", "modern_carbon"):
+            self.settings.theme = "frosted_daylight"
+        if not (self.settings.rpc_token or "").strip():
+            self.settings.rpc_token = secrets.token_hex(16)
+            self.save()
+
+    def save(self):
+        ensure_dir(self.base_dir)
+        tmp = self.config_path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(asdict(self.settings), f, ensure_ascii=False, indent=2)
+        os.replace(tmp, self.config_path)
+
+    def add_history(self, entry: HistoryEntry):
+        try:
+            self.db.add_history(asdict(entry), cap=HISTORY_CAP)
+        except Exception as e:
+            log.warning("Failed to save history entry: %s", e)
+
+    def read_history(self) -> List[HistoryEntry]:
+        out: List[HistoryEntry] = []
+        for row in self.db.read_history(limit=HISTORY_CAP):
+            out.append(HistoryEntry(
+                id=str(row.get("id", "")),
+                url=str(row.get("url", "")),
+                title=str(row.get("title", "")),
+                filepath=str(row.get("filepath", "")),
+                status=str(row.get("status", "")),
+                timestamp=float(row.get("timestamp") or 0.0),
+                error_message=str(row.get("error_message") or ""),
+                is_playlist=bool(row.get("is_playlist")),
+            ))
+        return out
+
+    def close(self):
+        self.db.close()

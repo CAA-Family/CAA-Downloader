@@ -4,65 +4,61 @@
 
 # CAA Downloader
 
-**Windows için hızlı, modern ve çoklu bağlantılı indirme yöneticisi — yüksek hız, çevrimiçi medya ve ileri düzey kullanıcılar için tasarlandı.**
+**Windows için hızlı, modern ve çoklu bağlantılı indirme yöneticisi — Açık Kaynak Lite Sürümü (MIT) ve gelişmiş Kapalı Kaynak Tam Sürüm (Ücretsiz).**
 
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011%20(64--bit)-0D9488?style=for-the-badge)](https://github.com/CAA-Family/CAA-Downloader/releases)
 [![Release](https://img.shields.io/github/v/release/CAA-Family/CAA-Downloader?style=for-the-badge&color=2563EB&label=Release)](https://github.com/CAA-Family/CAA-Downloader/releases)
+[![Lite License](https://img.shields.io/badge/Lite%20Edition-Open%20Source%20(MIT)-10B981?style=for-the-badge)](lite/)
+[![Full Edition](https://img.shields.io/badge/Full%20Edition-Closed%20Source%20(Free)-6366F1?style=for-the-badge)](https://github.com/CAA-Family/CAA-Downloader/releases/latest)
 [![Telegram](https://img.shields.io/badge/Telegram-@CAA__Family-26A5E4?style=for-the-badge&logo=telegram&logoColor=white)](https://t.me/CAA_Family)
-[![Links](https://img.shields.io/badge/All%20Links-tg.moein--light.cv-6366F1?style=for-the-badge)](https://tg.moein-light.cv)
 
-[⬇️ Son Sürümü İndir](https://github.com/CAA-Family/CAA-Downloader/releases/latest) · [📢 Telegram Kanalı](https://t.me/CAA_Family) · [👤 Geliştiriciyle İletişim](https://t.me/CAA_Light) · [🌐 Tüm Bağlantılar](https://tg.moein-light.cv)
+[⬇️ Son Sürümü İndir](https://github.com/CAA-Family/CAA-Downloader/releases/latest) · [📂 Açık Kaynak Lite Kodu](lite/) · [📢 Telegram Kanalı](https://t.me/CAA_Family) · [👤 Geliştiriciyle İletişim](https://t.me/CAA_Light) · [🌐 Tüm Bağlantılar](https://tg.moein-light.cv)
 
 </div>
 
 ---
 
-## ✨ Öne Çıkan Özellikler
+## 📦 Tek Depoda İki Sürüm (Açık Kaynak & Kapalı Kaynak)
 
-### ⚡ Yüksek Hızlı Çoklu Bağlantı Motoru
-- **Dinamik Bölümleme:** Maksimum bant genişliği için dosyaları **32 eşzamanlı bağlantıya** kadar böler.
-- **Akıllı Devam Etme ve Adres Yenileme:** İndirmeleri güvenle duraklatıp sürdürün; süresi dolan bağlantıları ilerlemeyi kaybetmeden **İndirme Adresini Yenile** ile güncelleyin.
-- **Canlı Hız Sınırlayıcı ve Grafik:** Genel veya dosya bazlı hız sınırı, canlı bölüm ilerleme kartları ve anlık hız grafiği.
+> - **CAA Downloader Lite (Açık Kaynak — MIT Lisansı):** Çoklu bağlantılı HTTP/HTTPS motoru, SQLite depolama, 2 modern tema ve **%100 açık kaynak tarayıcı eklentisi** dahil tüm kaynak kodu bu deponun [`lite/`](lite/) klasöründe herkese açıktır.
+> - **CAA Downloader Full (Kapalı Kaynak — Ücretsiz Kurulum Sürümü):** [Releases](https://github.com/CAA-Family/CAA-Downloader/releases) sayfasında `CAA_Downloader_Full_Setup.exe` olarak sunulur — +1.200 çevrimiçi medya sitesi, Pinterest ve +200 görsel galerisi, kapak ve ID3 etiketli Spotify parçaları/çalma listeleri, 10 tema + Windows Otomatik Tema, çoklu kuyruk zamanlayıcı, otomatik arşiv çıkarma, Site Toplayıcı ve doğrudan medya entegrasyonlarını içerir.
 
-### 🎨 10 Modern Tema ve 4 Dil Desteği
-- **10 Yerleşik Tema × 4 Vurgu Rengi:** *Frosted Daylight*, *Warm Paper*, *macOS Graphite Light*, *Modern Carbon*, *Nordic Frost*, *Soft Slate*, *Catppuccin Mocha*, *Emerald Forest*, *Midnight Ocean* ve *Obsidian OLED* — yeniden başlatma olmadan anında geçiş.
-- **Windows Temasını İzle (Otomatik):** Windows açık/koyu mod değiştirdiğinde seçtiğiniz temaya otomatik geçiş yapar.
-- **Çoklu Dil Arayüzü:** **Türkçe**, **İngilizce**, **Farsça (RTL)** ve **Azerbaycanca** tam destek.
-
-### 🌐 Otomatik Tarayıcı Entegrasyonu
-- **Otomatik Bağlantı ve Başlatma:** **Microsoft Edge, Google Chrome, Brave, Opera, Vivaldi ve Mozilla Firefox** ile otomatik bağlanır; kapalıysa programı kendisi başlatır.
-- **Akıllı Video İndirme Paneli:** Web video oynatıcılarının üzerinde düzenli bir indirme düğmesi gösterir.
-- **İndirme Yakalama ve Kontrol:** Uzantı ve minimum boyuta göre indirmeleri yakalar; `Alt` tuşu ile geçici devre dışı bırakma ve hariç tutulan alan adı listesi sunar.
-
-### 🎬 Çevrimiçi Video, Ses ve Medya Platformları
-- **Etkileşimli Kalite ve Oynatma Listesi Seçici:** Çözünürlük, FPS, kodek ve tahmini boyutları görün; oynatma listelerinde aralık (`1-10`) seçin; altyazı gömün veya doğrudan ses (`MP3`, `M4A`, `OPUS`) çıkarın.
-- **Doğrudan Filimo ve Namava Entegrasyonu:** Çoklu bağlantılı hızlı indirme ile video, ek ses parçaları, altyazılar ve kapak görselini tek bir temiz `.mkv` veya `.mp4` dosyasında otomatik birleştirir; ayrıca mevcut klasörler için yerleşik **Filimo Çıkarıcı** içerir.
-
-### 🕒 Çoklu Kuyruk, Zamanlayıcı ve Otomasyon
-- **Adlandırılmış Kuyruklar:** Bağımsız eşzamanlı indirme ve hız sınırlarına sahip birden fazla kuyruk (ör. *Ana Kuyruk*, *Gece Kuyruğu*).
-- **Gerçek Zamanlayıcı:** Belirli saatlerde ve haftanın seçili günlerinde kuyrukları otomatik başlatıp durdurun.
-- **Kuyruk Sonrası Güç İşlemleri:** Kuyruk tamamlandığında iptal edilebilir 60 saniyelik geri sayımla *Kapat*, *Uyku*, *Hazırda Beklet* veya *Uygulamayı Kapat*.
-
-### 🛠️ İleri Düzey Araçlar
-- **Toplu İndirme ve İçe/Dışa Aktarma:** Sayı/harf desenleriyle (`[01..24]`, `[a..z]`) liste oluşturun ve `.txt` / `.ef2` dosyalarını içe/dışa aktarın.
-- **Site Toplayıcı (Site Grabber):** Derinlik ve uzantı filtreleriyle web sayfalarındaki indirilebilir dosyaları keşfedin.
-- **Akıllı Dosya Yönetimi:** Kategori klasörleri, özel kategoriler, parola listeli otomatik arşiv çıkarma (`.zip`, `.7z`, `.rar`), Geri Dönüşüm Kutusu'na güvenli silme ve indirme sonrası antivirüs taraması.
-- **Yüzen Bırakma Hedefi ve Bütünlük Doğrulama:** Hızlı sürükle-bırak için mini pencere, şifreli site giriş bilgileri ve `MD5` / `SHA-1` / `SHA-256` doğrulaması.
+| Özellik | CAA Downloader Lite *(Açık Kaynak · MIT)* | CAA Downloader Full *(Kapalı Kaynak · Ücretsiz)* |
+| :--- | :---: | :---: |
+| Çoklu Bağlantılı HTTP/HTTPS Motoru & Akıllı Devam Etme | ✅ | ✅ |
+| Açık Kaynak Tarayıcı Eklentisi & Otomatik Başlatma | ✅ | ✅ |
+| Canlı Hız Sınırlayıcı & Proxy (`HTTP` / `HTTPS` / `SOCKS5`) | ✅ | ✅ |
+| 4 Dil (`Türkçe`, `English`, `فارسی RTL`, `Azərbaycan`) | ✅ | ✅ |
+| Arayüz Temaları | 2 Tema (*Frosted Daylight*, *Modern Carbon*) | **10 Tema + Otomatik Windows Teması + 4 Vurgu Rengi** |
+| **+1.200 Çevrimiçi Medya Sitesi** (Kalite, Altyazı & Oynatma Listesi) | ❌ | ✅ |
+| **Pinterest & +200 Görsel Galerisi** (Orijinal Kalite, Panolar & Karusel) | ❌ | ✅ |
+| **Spotify Parça, Albüm & Çalma Listesi** (`MP3 320kbps` / `M4A` + Etiket & Kapak) | ❌ | ✅ |
+| Doğrudan Filimo & Namava Entegrasyonu + Otomatik Birleştirme | ❌ | ✅ |
+| Çoklu Kuyruk, Gece Zamanlayıcısı & Otomatik Kapatma | Tek `Main Queue` | ✅ |
+| Toplu İndirme (`[01..24]`), `.txt`/`.ef2` & Kategori Klasörleri | ❌ | ✅ |
+| Parola Listeli Otomatik Arşiv Çıkarma & Hash Doğrulama | ❌ | ✅ |
+| Site Toplayıcı, Şifreli Site Girişleri & Yüzen Bırakma Hedefi | ❌ | ✅ |
+| Kaynak Kodu | **Açık Kaynak ([`lite/`](lite/))** | Kapalı Kaynak (Windows Kurulum) |
+| Windows Kurulum Dosyası | `CAA_Downloader_Lite_Setup.exe` (~40 MB) | `CAA_Downloader_Full_Setup.exe` (~100 MB) |
 
 ---
 
 ## 🚀 Kurulum
 
-> Bu depo, CAA Downloader'ın **resmi Windows kurulum sürümlerini** barındırır.
+### Seçenek 1: Hazır Windows Kurulum Paketi *(Önerilen)*
+1. **[Releases](https://github.com/CAA-Family/CAA-Downloader/releases)** sayfasından tercih ettiğiniz sürümü indirin:
+   - **`CAA_Downloader_Full_Setup.exe`** *(Tam Sürüm — Kapalı Kaynak, Ücretsiz)* veya
+   - **`CAA_Downloader_Lite_Setup.exe`** *(Hafif Sürüm — Açık Kaynak, MIT)*.
+2. Kurulumu çalıştırın ve dilinizi (*Türkçe, English, فارسی, Azərbaycan*) seçin.
+3. *(İsteğe bağlı — Tarayıcı Eklentisi)* Programda **Ayarlar → Proxy ve Ağ → Eklenti Klasörünü Aç** bölümünü açıp tarayıcınıza (*Geliştirici Modu → Paketsiz Öğe Yükle*) yükleyin.
 
-1. [Releases](https://github.com/CAA-Family/CAA-Downloader/releases) sayfasından **`CAA_Downloader_Setup.exe`** dosyasını indirin.
-2. Kurulumu başlatın ve tercih ettiğiniz dili (*Türkçe, English, فارسی, Azərbaycan*) seçin.
-3. İsteğe bağlı entegrasyonları (Masaüstü kısayolu, Sistem tepsisinde başlangıç, Otomatik tarayıcı bağlantısı, Doğrudan medya entegrasyonu) seçerek kurulumu tamamlayın.
-4. *(İsteğe bağlı — Tarayıcı Eklentisi)* Programda **Ayarlar → Proxy ve Ağ → Eklenti Klasörünü Aç** yolunu izleyin ve klasörü tarayıcınızın Eklentiler sayfasında (*Geliştirici Modu → Paketsiz Öğe Yükle*) ekleyin.
-
-### Sistem Gereksinimleri
-- **İşletim Sistemi:** Windows 10 veya Windows 11 (64-bit)
-- **Bağımlılıklar:** Yok — gerekli tüm bileşenler kurulum paketine dahildir.
+### Seçenek 2: Açık Kaynak Lite Sürümünü Kaynaktan Çalıştırma
+```bash
+git clone https://github.com/CAA-Family/CAA-Downloader.git
+cd CAA-Downloader/lite
+pip install -r requirements.txt
+python "CAA Downloader Lite.py"
+```
 
 ---
 

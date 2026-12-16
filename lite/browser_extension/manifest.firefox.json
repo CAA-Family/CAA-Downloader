@@ -1,0 +1,49 @@
+{
+  "manifest_version": 3,
+  "name": "CAA Downloader Integration",
+  "short_name": "CAA Downloader",
+  "version": "2.3.0",
+  "description": "Browser integration for CAA Downloader: intercepts downloads automatically, detects web videos, and launches CAA Downloader when needed.",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "caa-downloader@caa.local",
+      "strict_min_version": "109.0"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png"
+    },
+    "default_title": "CAA Downloader"
+  },
+  "background": {
+    "scripts": ["background.js"]
+  },
+  "permissions": [
+    "downloads",
+    "cookies",
+    "contextMenus",
+    "storage",
+    "tabs",
+    "webRequest",
+    "nativeMessaging"
+  ],
+  "host_permissions": [
+    "<all_urls>",
+    "http://127.0.0.1/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["content_video.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}
