@@ -4,89 +4,79 @@
 
 # CAA Downloader
 
-**A fast, modern multi-connection download manager for Windows — available as an Open-Source Lite Edition (MIT) and a feature-packed Closed-Source Full Edition.**
+**A fast, modern multi-connection download manager — available as an Open-Source Lite Edition (MIT) and a feature-packed Native-Protected Full Edition (Free).**
 
-[![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011%20(64--bit)-0D9488?style=for-the-badge)](https://github.com/CAA-Family/CAA-Downloader/releases)
-[![Release](https://img.shields.io/github/v/release/CAA-Family/CAA-Downloader?style=for-the-badge&color=2563EB&label=Release)](https://github.com/CAA-Family/CAA-Downloader/releases)
+[![Platform](https://img.shields.io/badge/Windows-Available%20(v2.3.0)-0D9488?style=for-the-badge)](https://github.com/CAA-Family/CAA-Downloader/releases/tag/v2.3.0)
+[![Linux & macOS](https://img.shields.io/badge/Linux%20%26%20macOS-Coming%20Soon-64748B?style=for-the-badge)](https://github.com/CAA-Family/CAA-Downloader/releases)
 [![Lite License](https://img.shields.io/badge/Lite%20Edition-Open%20Source%20(MIT)-10B981?style=for-the-badge)](lite/)
-[![Full Edition](https://img.shields.io/badge/Full%20Edition-Closed%20Source%20(Free)-6366F1?style=for-the-badge)](https://github.com/CAA-Family/CAA-Downloader/releases/latest)
+[![Full Edition](https://img.shields.io/badge/Full%20Edition-Native%20Protected%20(Free)-6366F1?style=for-the-badge)](https://github.com/CAA-Family/CAA-Downloader/releases/latest)
 [![Telegram](https://img.shields.io/badge/Telegram-@CAA__Family-26A5E4?style=for-the-badge&logo=telegram&logoColor=white)](https://t.me/CAA_Family)
 
-[⬇️ Download Latest Release](https://github.com/CAA-Family/CAA-Downloader/releases/latest) · [📂 Open-Source Lite Code](lite/) · [📢 Telegram Channel](https://t.me/CAA_Family) · [👤 Contact Developer](https://t.me/CAA_Light) · [🌐 All Links](https://tg.moein-light.cv)
+[⬇️ Download v2.3.0](https://github.com/CAA-Family/CAA-Downloader/releases/latest) · [📋 Changelog](CHANGELOG.md) · [📂 Open-Source Lite Code](lite/) · [📢 Telegram Channel](https://t.me/CAA_Family) · [👤 Contact Developer](https://t.me/CAA_Light) · [🌐 All Links](https://tg.moein-light.cv)
 
 </div>
 
 ---
 
-## 📦 Two Editions — One Repository
+## ✨ What's New in `v2.3.0`
 
-> - **CAA Downloader Lite (Open Source — MIT License):** Full source code is published openly in the [`lite/`](lite/) folder of this repository, including the multi-connection HTTP/HTTPS engine, SQLite storage, 2 modern themes, and the **100% open-source Browser Extension & Native Messaging Host**.
-> - **CAA Downloader Full (Closed Source — Free Binary Release):** Distributed as a ready-to-install Windows setup (`CAA_Downloader_Full_Setup.exe`) on [Releases](https://github.com/CAA-Family/CAA-Downloader/releases) — adding +1,200 online media sites, Pinterest & +200 image galleries, Spotify tracks/albums/playlists with cover art & tags, 10 themes + Windows Auto-Theme, multi-queue night scheduler, auto-extract, site grabber, and direct media integrations.
-
-| Feature | CAA Downloader Lite *(Open Source · MIT)* | CAA Downloader Full *(Closed Source · Free)* |
-| :--- | :---: | :---: |
-| Multi-Connection HTTP/HTTPS Engine & Smart Resume | ✅ | ✅ |
-| Open-Source Browser Extension & Auto-Launch Host | ✅ | ✅ |
-| Live Speed Limiter & Proxy (`HTTP` / `HTTPS` / `SOCKS5`) | ✅ | ✅ |
-| 4 Languages (`English`, `فارسی RTL`, `Türkçe`, `Azərbaycan`) | ✅ | ✅ |
-| UI Themes | 2 Themes (*Frosted Daylight*, *Modern Carbon*) | **10 Themes + Windows Auto-Theme + 4 Accents** |
-| **+1,200 Online Media Sites** (Video/Audio Quality, Subtitles & Playlists) | ❌ | ✅ |
-| **Pinterest & +200 Image Galleries** (Original Quality, Boards & Carousels) | ❌ | ✅ |
-| **Spotify Tracks, Albums & Playlists** (`MP3 320kbps` / `M4A` + ID3 Tags & Cover Art) | ❌ | ✅ |
-| Filimo & Namava Direct Integration + Auto-Muxing & Extractor | ❌ | ✅ |
-| Multiple Named Queues, Night Scheduler & Post-Queue Power Actions | Single `Main Queue` | ✅ |
-| Batch Download (`[01..24]`), `.txt`/`.ef2` Import & Per-Category Folders | ❌ | ✅ |
-| Auto-Extract Archives (`.zip`/`.7z`/`.rar` + Passwords) & Checksum Verifier | ❌ | ✅ |
-| Site Grabber, Encrypted Site Logins & Floating Drop Target | ❌ | ✅ |
-| Source Availability | **Open Source ([`lite/`](lite/))** | Closed Source (Binary Installer) |
-| Windows Installer | `CAA_Downloader_Lite_Setup.exe` (~40 MB) | `CAA_Downloader_Full_Setup.exe` (~100 MB) |
+- **Skin Engine (5 Structural Skins × 17 Color Themes = 85 Live Combinations):** Switch full layout architecture (*CAA Modern*, *Classic Manager*, *Pixel Material*, *Minimal Flow*, *Cyberpunk HUD*) and color theme live without interrupting active downloads — plus one-click **Snail Mode** and full 4-language LTR/RTL support.
+- **67% Fewer UI Widgets & Instant Startup:** Re-architected with **Lazy Imports** (cold import ~22 ms) and **Lazy Skin Mounting** (mounting only the active skin's widget tree).
+- **Native Windows 11 Experience:** Aggregate Taskbar progress bar (`ITaskbarList3` — active / paused / error states) and interactive Windows Toast notifications (**Open File** & **Show in Folder**).
+- **Hardened Security & Network Engine:** OS-backed secret encryption (Windows DPAPI), thread-isolated SQLite WAL, **HTTP/2** multiplexing (`h2`), global per-host connection limiting, Exponential Backoff + Jitter retry with HTTP-Date `Retry-After`, and guaranteed non-stalling download dispatch.
+- **Upgraded Media Picker & Browser Extension:** Clip Trimming, SponsorBlock (`remove`/`mark`), `MP4`/`MKV` container selector, Embed/Split Chapters, async Thumbnail previews, live **Popup Mini-Dashboard**, batch page link capture, and `Ctrl` force-capture alongside `Alt` bypass.
+- **Auto-Verify Checksums & `.tar.*` Extraction:** Automatic post-download verification (`MD5`, `SHA-1`, `SHA-256`, `SHA-512`, `CRC32` + clipboard & HTTP `Digest`/`Repr-Digest`) and timeout-free extraction for `.zip`, `.7z`, `.rar`, `.tar.gz`, `.tgz`, `.tar.xz`, and `.tar.bz2`.
 
 ---
 
-## ✨ Key Features
+## 📦 Two Editions — One Repository
 
-### ⚡ High-Speed Multi-Connection Engine *(Lite & Full)*
-- **Dynamic Segmentation:** Splits direct downloads into up to **32 parallel connections** for maximum bandwidth utilization.
-- **Smart Resume & Expired Link Refresh:** Pause and resume seamlessly across restarts, or use **Refresh Download Address** to replace an expired link without losing progress.
-- **Live Speed Limiter & Sparkline:** Toggle global or per-download speed caps in one click, with real-time segment progress cards and a live speed graph.
+> - **CAA Downloader Lite (Open Source — MIT License):** Full source code is published openly in [`lite/`](lite/), including the multi-connection HTTP/2 engine, SQLite WAL storage, Windows 11 Taskbar/Toast shell, 2 modern themes, and the **100% open-source Browser Extension & Native Messaging Host**.
+> - **CAA Downloader Full (Native-Protected Closed Source — Free Binary Release):** Distributed on [Releases](https://github.com/CAA-Family/CAA-Downloader/releases) as `CAA_Downloader_v2.3.0_Windows_Setup.exe` and `CAA_Downloader_v2.3.0_Windows_Portable.zip` (**Linux & macOS native packages coming soon**).
 
-### 🌐 Zero-Config Browser Integration *(Lite & Full — 100% Open Source)*
-- **Automatic Connection & Auto-Launch:** Connects directly to **Microsoft Edge, Google Chrome, Brave, Opera, Vivaldi, and Mozilla Firefox** — automatically launching CAA Downloader whenever needed.
-- **Smart Video Grabber Panel:** Displays a clean download button anchored right on web video players.
-- **Download Interception & Control:** Intercepts downloads by file type and minimum size, with `Alt`-key bypass and a per-domain exclusion list.
-
-### 🎬 +1,200 Online Media, Image Galleries & Music Platforms *(Full)*
-- **+1,000 Online Video & Audio Sites:** Automatic detection with interactive quality, FPS, codec, subtitle, and playlist range selection across YouTube, Instagram, TikTok, X/Twitter, Reddit, Twitch, Aparat, SoundCloud, Facebook, Vimeo, Bilibili, Kick, and hundreds more.
-- **Pinterest & +200 Image Galleries:** Original full-resolution Pinterest pins & boards, Instagram photo carousels, X/Twitter photos, Reddit galleries, ArtStation, DeviantArt, Pixiv, Imgur, and more — automatically organized into clean subfolders.
-- **Spotify Music Tracks, Albums & Playlists:** Converts to **MP3 (320kbps)** or **M4A** with automatic artist/album ID3 tags, high-resolution Cover Art, and interactive track selection.
-- **Filimo & Namava Direct Integration:** Fast multi-connection downloads with automatic merging of video, extra audio tracks, subtitles (Persian set as default), and cover art into a single `.mkv` or `.mp4` file — plus a built-in **Filimo Extractor**.
-
-### 🎨 Modern Multi-Theme Interface & Automation *(Full)*
-- **10 Built-in Themes × 4 Accent Colors + Follow Windows Theme (Auto):** Instant zero-restart switching between *Frosted Daylight*, *Warm Paper*, *macOS Graphite Light*, *Modern Carbon*, *Nordic Frost*, *Soft Slate*, *Catppuccin Mocha*, *Emerald Forest*, *Midnight Ocean*, and *Obsidian OLED*.
-- **Multi-Queue Night Scheduler & Power Tools:** Named queues, scheduled start/stop, 60-second cancelable post-queue shutdown/sleep, wildcard Batch Download (`[01..24]`), Site Grabber, Auto-Extract with password list, Antivirus scan, encrypted Site Logins, and async `MD5` / `SHA-1` / `SHA-256` verification.
+| Feature | CAA Downloader Lite *(Open Source · MIT)* | CAA Downloader Full *(Native Protected · Free)* |
+| :--- | :---: | :---: |
+| Multi-Connection HTTP/2 Engine, Smart Resume & Refresh URL | ✅ | ✅ |
+| Open-Source Browser Extension, Batch Capture & Live Popup | ✅ | ✅ |
+| Live Speed Limiter & Proxy (`HTTP` / `HTTPS` / `SOCKS5` / System) | ✅ | ✅ |
+| Windows 11 Taskbar Progress & Interactive Toasts | ✅ | ✅ |
+| 4 Languages (`English`, `فارسی RTL`, `Türkçe`, `Azərbaycan`) | ✅ | ✅ |
+| Skins & Color Themes | 2 Themes (*Frosted Daylight*, *Modern Carbon*) | **5 Structural Skins × 17 Themes (85 combos) + Auto-Theme + 4 Accents** |
+| **Snail Mode** (One-Click Bandwidth Throttle) | ❌ | ✅ |
+| **+1,200 Online Media Sites** (Clip Trimming, SponsorBlock, Chapters, Subtitles, Thumbnails) | ❌ | ✅ |
+| **+200 Image Galleries & Boards** (Original Quality & Carousels) | ❌ | ✅ |
+| **Music Tracks, Albums & Playlists** (`MP3 320kbps` / `M4A` + Tags & Cover Art) | ❌ | ✅ |
+| Direct Media Integrations & Auto-Muxing | ❌ | ✅ |
+| Multiple Named Queues, Night Scheduler (Missed Catch-up) & Power Actions | Single `Main Queue` | ✅ |
+| Wildcard Batch (`[01..24]`), `.txt`/`.ef2` Import & Per-Category Folders | ❌ | ✅ |
+| Auto-Extract Archives (`.zip`/`.7z`/`.rar`/`.tar.*`) & Auto-Verify Checksums | ❌ | ✅ |
+| Website File Discovery, Encrypted Site Logins & Floating Drop Target | ❌ | ✅ |
+| Source Availability | **Open Source ([`lite/`](lite/))** | Native Protected Binary Release |
 
 ---
 
 ## 🚀 Installation
 
-### Option 1: Ready-to-Install Windows Setup *(Recommended)*
-1. Go to the **[Releases](https://github.com/CAA-Family/CAA-Downloader/releases)** page and download:
-   - **`CAA_Downloader_Full_Setup.exe`** for the complete edition *(Closed Source, Free)*, **or**
-   - **`CAA_Downloader_Lite_Setup.exe`** for the ultra-light edition *(Open Source, MIT)*.
-2. Run the installer, choose your language (*English, فارسی, Türkçe, Azərbaycan*), and select optional integrations.
-3. *(Optional — Browser Extension)* Open **Settings → Proxy & Network → Open Extension Folder**, then load it in your browser's Extensions page (*Developer Mode → Load Unpacked*).
+### Windows 10 / 11 (64-bit) — Available Now (`v2.3.0`)
+Download from **[GitHub Releases (`v2.3.0`)](https://github.com/CAA-Family/CAA-Downloader/releases/tag/v2.3.0)**:
+- **Installer (Recommended):** `CAA_Downloader_v2.3.0_Windows_Setup.exe` (`89.9 MB`) — Per-User (no admin required) or All-Users install, 4 installer languages, optional auto-browser connection.
+- **Portable:** `CAA_Downloader_v2.3.0_Windows_Portable.zip` (`117.1 MB`) — extract anywhere and run `CAA Downloader.exe` (`portable.flag` keeps config inside `./data`).
+- **Browser Extension:** `CAA_Browser_Extension_v2.3.0.zip` — load unpacked in Chrome, Edge, Brave, Opera, Vivaldi, or temporary/signed add-on in Firefox, then enable 1-click **Automatic browser connection** in Settings.
+- **Verify SHA-256:** Compare against `SHA256SUMS.txt`:
+  ```powershell
+  Get-FileHash .\CAA_Downloader_v2.3.0_Windows_Setup.exe -Algorithm SHA256
+  ```
 
-### Option 2: Run Open-Source Lite Edition from Source
+### Linux (x64) & macOS (Apple Silicon) — *Coming Soon*
+- Native protected packages (`Linux_x64.tar.gz` and `macOS_arm64.dmg`) are prepared and will be added to the `v2.3.0` release shortly.
+- Meanwhile, you can run the open-source **Lite Edition** directly from source on **Windows, Linux, or macOS**:
+
 ```bash
 git clone https://github.com/CAA-Family/CAA-Downloader.git
 cd CAA-Downloader/lite
 pip install -r requirements.txt
 python "CAA Downloader Lite.py"
 ```
-
-### System Requirements
-- **OS:** Windows 10 or Windows 11 (64-bit)
-- **Installer Dependencies:** None — everything required is included inside the installer.
 
 ---
 

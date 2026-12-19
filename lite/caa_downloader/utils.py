@@ -5,8 +5,8 @@ import math
 import os
 import re
 import sys
-from typing import Any, Dict, Optional
-from urllib.parse import unquote
+from typing import Any, Dict, Iterable, Optional
+from urllib.parse import parse_qsl, quote, unquote, urlencode, urlsplit, urlunsplit
 
 
 _ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
@@ -18,16 +18,30 @@ def strip_ansi(text: str) -> str:
 
 
 def format_bytes(n) -> str:
-    if not n or n <= 0:
+    if n is None:
+        return "0 B"
+    try:
+        val = float(n)
+    except (TypeError, ValueError):
+        return "0 B"
+    if not math.isfinite(val) or val <= 0:
         return "0 B"
     units = ["B", "KB", "MB", "GB", "TB", "PB"]
-    i = min(int(math.floor(math.log(n, 1024))), len(units) - 1)
-    v = n / (1024 ** i)
+    i = max(0, min(int(math.floor(math.log(val, 1024))), len(units) - 1))
+    v = val / (1024 ** i)
     return f"{v:.1f} {units[i]}"
 
 
 def format_speed(bps) -> str:
-    return f"{format_bytes(bps)}/s" if bps else "--"
+    if bps is None:
+        return "--"
+    try:
+        val = float(bps)
+    except (TypeError, ValueError):
+        return "--"
+    if not math.isfinite(val) or val <= 0:
+        return "--"
+    return f"{format_bytes(val)}/s"
 
 
 def format_eta(seconds) -> str:
@@ -73,8 +87,16 @@ def sanitize_proxy_string(protocol, host, port, user=None, password=None) -> Opt
         return host
     if not port.isdigit():
         return None
-    auth = f"{user}:{password or ''}@" if user else ""
-    return f"{protocol}://{auth}{host}:{port}"
+    port_num = int(port)
+    if port_num < 1 or port_num > 65535:
+        return None
+    if user:
+        enc_u = quote(str(user), safe="")
+        enc_p = quote(str(password or ""), safe="")
+        auth = f"{enc_u}:{enc_p}@"
+    else:
+        auth = ""
+    return f"{protocol}://{auth}{host}:{port_num}"
 
 
 def get_proxy_from_browser() -> Optional[str]:
@@ -82,25 +104,73 @@ def get_proxy_from_browser() -> Optional[str]:
     if sys.platform.startswith("win"):
         try:
             import winreg
-            key = winreg.OpenKey(
-                winreg.ConnectRegistry(None, winreg.HKEY_CURRENT_USER),
+            with winreg.OpenKey(
+                winreg.HKEY_CURRENT_USER,
                 r"Software\Microsoft\Windows\CurrentVersion\Internet Settings",
-            )
-            if winreg.QueryValueEx(key, "ProxyEnable")[0]:
-                raw = str(winreg.QueryValueEx(key, "ProxyServer")[0])
-                if "=" in raw or ";" in raw:  # "http=host:port;https=host:port" form
-                    parts = dict(p.split("=", 1) for p in raw.split(";") if "=" in p)
-                    raw = parts.get("https") or parts.get("http") or ""
-                if raw and "://" not in raw:
-                    raw = "http://" + raw
-                return raw or None
+            ) as key:
+                enabled = winreg.QueryValueEx(key, "ProxyEnable")[0]
+                if enabled:
+                    raw = str(winreg.QueryValueEx(key, "ProxyServer")[0] or "").strip()
+                    scheme_hint = "http"
+                    if "=" in raw or ";" in raw:  # "http=host:port;https=host:port;socks=host:port"
+                        parts = {}
+                        for entry in raw.split(";"):
+                            if "=" in entry:
+                                k, v = entry.split("=", 1)
+                                parts[k.strip().lower()] = v.strip()
+                        if parts.get("https"):
+                            raw = parts["https"]
+                        elif parts.get("http"):
+                            raw = parts["http"]
+                        elif parts.get("socks"):
+                            raw = parts["socks"]
+                            scheme_hint = "socks5"
+                        else:
+                            raw = ""
+                    if raw and "://" not in raw:
+                        raw = f"{scheme_hint}://{raw}"
+                    return raw or None
         except Exception:
             pass
     for var in ("HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY"):
-        v = os.environ.get(var)
+        v = (os.environ.get(var) or "").strip()
         if v:
             return v if "://" in v else "http://" + v
     return None
+
+
+_SENSITIVE_QUERY_KEYS = frozenset({
+    "x", "token", "access_token", "auth", "sig", "signature", "key", "secret",
+    "password", "pass", "pwd", "jwt", "session", "sid", "cookie",
+})
+
+
+def redact_url_secrets(url: str) -> str:
+    """Mask embedded credentials and sensitive query tokens before writing URLs to logs."""
+    raw = str(url or "")
+    if not raw or "://" not in raw:
+        return raw
+    try:
+        sp = urlsplit(raw)
+        netloc = sp.netloc
+        if "@" in netloc:
+            netloc = "***@" + netloc.rsplit("@", 1)[-1]
+        query = sp.query
+        if query:
+            pairs = parse_qsl(query, keep_blank_values=True)
+            redacted = []
+            changed = False
+            for k, v in pairs:
+                if k.lower() in _SENSITIVE_QUERY_KEYS and v:
+                    redacted.append((k, "***"))
+                    changed = True
+                else:
+                    redacted.append((k, v))
+            if changed:
+                query = urlencode(redacted)
+        return urlunsplit((sp.scheme, netloc, sp.path, query, sp.fragment))
+    except Exception:
+        return raw.split("?", 1)[0]
 
 
 _INVALID_WIN_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
@@ -119,7 +189,8 @@ def sanitize_filename(name: str, fallback: str = "download") -> str:
     if not cleaned:
         cleaned = fallback
     stem, ext = os.path.splitext(cleaned)
-    if stem.upper() in _RESERVED_WIN_NAMES:
+    first_seg = stem.split(".", 1)[0].upper()
+    if first_seg in _RESERVED_WIN_NAMES:
         stem = "_" + stem
     if len(stem) > 180:
         stem = stem[:180].rstrip(" .")
@@ -151,13 +222,24 @@ def parse_content_disposition(header_val: str) -> Optional[str]:
     return None
 
 
-def unique_filepath(directory: str, filename: str) -> str:
-    """Return a non-colliding path inside directory, appending ' (1)', ' (2)', ... if needed."""
+def unique_filepath(directory: str, filename: str, extra_dirs: Optional[Iterable[str]] = None) -> str:
+    """Return a non-colliding path inside directory (also checking .part files), appending ' (1)', ' (2)', ..."""
     filename = sanitize_filename(filename)
     base, ext = os.path.splitext(filename)
+    check_dirs = [d for d in (extra_dirs or ()) if d]
+
+    def _taken(path: str) -> bool:
+        if os.path.exists(path) or os.path.exists(path + ".part"):
+            return True
+        bname = os.path.basename(path)
+        for ed in check_dirs:
+            if os.path.exists(os.path.join(ed, bname + ".part")):
+                return True
+        return False
+
     cand = os.path.join(directory, filename)
     n = 1
-    while os.path.exists(cand):
+    while _taken(cand):
         cand = os.path.join(directory, f"{base} ({n}){ext}")
         n += 1
     return cand

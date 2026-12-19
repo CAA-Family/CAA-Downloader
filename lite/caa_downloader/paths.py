@@ -35,13 +35,14 @@ def app_dir() -> str:
 
 def main_executable() -> str:
     """
-    Resolve the primary GUI executable path when frozen (`CAA Downloader.exe`),
-    even when invoked from the companion `caa_native_host.exe` helper process.
+    Resolve the primary GUI executable path when frozen (`CAA Downloader.exe` on Windows,
+    `CAA Downloader` on Linux/macOS), even when invoked from the companion `caa_native_host` helper.
     """
     if is_frozen():
         cur = os.path.abspath(sys.executable)
-        if os.path.basename(cur).lower() != "caa downloader lite.exe":
-            sibling = os.path.join(os.path.dirname(cur), "CAA Downloader Lite.exe")
+        main_name = "CAA Downloader Lite.exe" if sys.platform.startswith("win") else "CAA Downloader Lite"
+        if os.path.basename(cur).lower() != main_name.lower():
+            sibling = os.path.join(os.path.dirname(cur), main_name)
             if os.path.isfile(sibling):
                 return sibling
         return cur
@@ -49,13 +50,15 @@ def main_executable() -> str:
 
 
 def native_host_executable() -> Optional[str]:
-    """Locate the compiled console-subsystem `caa_native_host.exe` helper next to the frozen app."""
+    """Locate the compiled console-subsystem `caa_native_host` helper next to the frozen app.
+    Never resolves inside ephemeral `_MEIPASS` temp directories because browser manifests persist paths.
+    """
     if not is_frozen():
         return None
-    for d in (exe_dir(), bundle_dir()):
-        cand = os.path.join(d, "caa_native_host.exe")
-        if os.path.isfile(cand):
-            return os.path.abspath(cand)
+    nh_name = "caa_native_host.exe" if sys.platform.startswith("win") else "caa_native_host"
+    cand = os.path.join(exe_dir(), nh_name)
+    if os.path.isfile(cand):
+        return os.path.abspath(cand)
     return None
 
 
@@ -86,8 +89,11 @@ def ensure_dir(path: str) -> str:
 
 def platform_config_dir(app_name: str = "caa_downloader_lite") -> str:
     """
-    Resolve writable user data directory.
+    Resolve writable user data directory across Windows, Linux, and macOS.
     Supports Portable Mode when a 'portable.flag' file exists next to the executable/script.
+    - Windows: `%APPDATA%\\caa_downloader`
+    - Linux:   `$XDG_CONFIG_HOME/caa_downloader` (fallback `~/.config/caa_downloader`)
+    - macOS:   `~/Library/Application Support/CAA Downloader`
     """
     portable_flag = os.path.join(exe_dir(), "portable.flag")
     if os.path.isfile(portable_flag):
@@ -97,8 +103,11 @@ def platform_config_dir(app_name: str = "caa_downloader_lite") -> str:
         base = os.environ.get("APPDATA", os.path.join(home, "AppData", "Roaming"))
         return os.path.join(base, app_name)
     if sys.platform == "darwin":
-        return os.path.join(home, "Library", "Application Support", app_name)
-    return os.path.join(home, ".config", app_name)
+        mac_name = "CAA Downloader Lite" if app_name == "caa_downloader_lite" else app_name
+        return os.path.join(home, "Library", "Application Support", mac_name)
+    xdg_config = (os.environ.get("XDG_CONFIG_HOME") or "").strip()
+    base = xdg_config if xdg_config else os.path.join(home, ".config")
+    return os.path.join(base, app_name)
 
 
 def find_resource(filename: str) -> Optional[str]:

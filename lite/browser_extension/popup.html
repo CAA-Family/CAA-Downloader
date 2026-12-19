@@ -19,17 +19,30 @@
       <span class="status-dot" id="statusDot"></span>
     </div>
 
+    <div class="card live-card" id="liveDashboard">
+      <div class="live-top">
+        <div class="live-metrics">
+          <span class="live-speed" id="liveSpeed">0 B/s</span>
+          <span class="live-badge" id="liveActive">0 active</span>
+        </div>
+      </div>
+      <div class="task-list" id="taskList">
+        <div class="task-empty">No active downloads</div>
+      </div>
+    </div>
+
     <div class="card">
       <label class="toggle-row">
         <span>Intercept browser downloads</span>
         <input type="checkbox" id="chkEnabled">
         <span class="slider"></span>
       </label>
-      <div class="hint">Hold <strong>Alt</strong> while clicking any link to download with the browser instead.</div>
+      <div class="hint">Hold <strong>Alt</strong> to download with the browser, or hold <strong>Ctrl</strong> to force download with CAA.</div>
     </div>
 
-    <div class="card">
-      <div class="field">
+    <details class="card" id="filterDetails">
+      <summary class="card-summary">Interception Filters</summary>
+      <div class="field" style="margin-top:8px;">
         <label for="inpMinSize">Minimum file size to intercept (MB)</label>
         <input type="number" id="inpMinSize" min="0" max="10000" value="1">
       </div>
@@ -37,10 +50,10 @@
         <label for="inpExts">File extensions (comma separated)</label>
         <textarea id="inpExts" rows="2"></textarea>
       </div>
-    </div>
+    </details>
 
     <details class="card" id="manualRpcDetails">
-      <summary style="cursor:pointer;font-size:12px;font-weight:600;color:#94A3B8;">Manual Connection (Advanced)</summary>
+      <summary class="card-summary">Manual Connection (Advanced)</summary>
       <div class="field" style="margin-top:8px;">
         <label for="inpPort">Connection Port</label>
         <input type="number" id="inpPort" min="1024" max="65535" value="16890">

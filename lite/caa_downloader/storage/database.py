@@ -6,10 +6,12 @@ import os
 import sqlite3
 import threading
 import time
-from typing import Any, Dict, List
+from contextlib import contextmanager
+from typing import Any, Dict, List, Optional
 
 from caa_downloader.constants import HISTORY_CAP
 from caa_downloader.storage.logger import get_logger
+from caa_downloader.storage.secret_vault import protect_headers_json, unprotect_headers_json
 
 log = get_logger("storage.database")
 
@@ -22,23 +24,83 @@ _TASK_MIGRATIONS = (
     ("accept_ranges", "INTEGER NOT NULL DEFAULT 0"),
     ("queue_order", "INTEGER NOT NULL DEFAULT 0"),
     ("description", "TEXT NOT NULL DEFAULT ''"),
+    ("expected_hash", "TEXT NOT NULL DEFAULT ''"),
+    ("hash_status", "TEXT NOT NULL DEFAULT ''"),
+)
+
+_QUEUE_MIGRATIONS = (
+    ("sched_mode", "TEXT NOT NULL DEFAULT 'recurring'"),
+    ("sched_date", "TEXT NOT NULL DEFAULT ''"),
+    ("start_on_boot", "INTEGER NOT NULL DEFAULT 0"),
+    ("retry_limit", "INTEGER NOT NULL DEFAULT 3"),
+    ("retry_wait_sec", "INTEGER NOT NULL DEFAULT 30"),
+    ("force_power", "INTEGER NOT NULL DEFAULT 0"),
+    ("post_on_stop", "INTEGER NOT NULL DEFAULT 0"),
 )
 
 
 class StateDatabase:
-    """Thread-safe SQLite store with WAL journal mode for tasks, segments, and download history."""
+    """Thread-safe SQLite store with WAL journal mode, thread-local connections, and clean write serialization."""
 
     def __init__(self, db_path: str):
         self.db_path = db_path
         os.makedirs(os.path.dirname(os.path.abspath(db_path)), exist_ok=True)
-        self._lock = threading.RLock()
-        self._conn = sqlite3.connect(db_path, timeout=15.0, check_same_thread=False)
-        self._conn.row_factory = sqlite3.Row
+        self._write_lock = threading.RLock()
+        self._lock = self._write_lock  # backward-compatible alias
+        self._conns_lock = threading.Lock()
+        self._local = threading.local()
+        self._all_conns: List[sqlite3.Connection] = []
+        self._closed = False
         self._init_schema()
 
+    def _open_connection(self) -> sqlite3.Connection:
+        conn = sqlite3.connect(self.db_path, timeout=15.0, check_same_thread=False)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA busy_timeout=15000;")
+        conn.execute("PRAGMA synchronous=NORMAL;")
+        conn.execute("PRAGMA foreign_keys=ON;")
+        conn.execute("PRAGMA temp_store=MEMORY;")
+        return conn
+
+    def _get_conn(self) -> sqlite3.Connection:
+        conn = getattr(self._local, "conn", None)
+        if conn is not None:
+            try:
+                # Lightweight guard: if a connection was unexpectedly closed while DB is active, reopen cleanly
+                conn.in_transaction
+                return conn
+            except sqlite3.ProgrammingError:
+                self._local.conn = None
+        if self._closed:
+            raise sqlite3.ProgrammingError("Cannot operate on a closed database.")
+        conn = self._open_connection()
+        self._local.conn = conn
+        with self._conns_lock:
+            self._all_conns.append(conn)
+        return conn
+
+    @property
+    def _conn(self) -> sqlite3.Connection:
+        return self._get_conn()
+
+    @contextmanager
+    def _tx(self):
+        with self._write_lock:
+            conn = self._get_conn()
+            try:
+                yield conn
+                conn.commit()
+            except Exception:
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
+                raise
+
     def _init_schema(self):
-        with self._lock:
-            cur = self._conn.cursor()
+        with self._write_lock:
+            conn = self._get_conn()
+            cur = conn.cursor()
             cur.execute("PRAGMA journal_mode=WAL;")
             cur.execute("PRAGMA synchronous=NORMAL;")
             cur.execute("PRAGMA foreign_keys=ON;")
@@ -74,7 +136,9 @@ class StateDatabase:
                     total               INTEGER NOT NULL DEFAULT 0,
                     queue_name          TEXT NOT NULL DEFAULT 'main',
                     queue_order         INTEGER NOT NULL DEFAULT 0,
-                    description         TEXT NOT NULL DEFAULT ''
+                    description         TEXT NOT NULL DEFAULT '',
+                    expected_hash       TEXT NOT NULL DEFAULT '',
+                    hash_status         TEXT NOT NULL DEFAULT ''
                 );
                 """
             )
@@ -129,7 +193,31 @@ class StateDatabase:
                     sched_stop_time     TEXT NOT NULL DEFAULT '07:00',
                     repeat_days         TEXT NOT NULL DEFAULT '0,1,2,3,4,5,6',
                     post_action         TEXT NOT NULL DEFAULT 'none',
-                    is_builtin          INTEGER NOT NULL DEFAULT 0
+                    is_builtin          INTEGER NOT NULL DEFAULT 0,
+                    sched_mode          TEXT NOT NULL DEFAULT 'recurring',
+                    sched_date          TEXT NOT NULL DEFAULT '',
+                    start_on_boot       INTEGER NOT NULL DEFAULT 0,
+                    retry_limit         INTEGER NOT NULL DEFAULT 3,
+                    retry_wait_sec      INTEGER NOT NULL DEFAULT 30,
+                    force_power         INTEGER NOT NULL DEFAULT 0,
+                    post_on_stop        INTEGER NOT NULL DEFAULT 0
+                );
+                """
+            )
+            existing_q_cols = {row[1] for row in cur.execute("PRAGMA table_info(queues);").fetchall()}
+            for col_name, col_def in _QUEUE_MIGRATIONS:
+                if col_name not in existing_q_cols:
+                    cur.execute(f"ALTER TABLE queues ADD COLUMN {col_name} {col_def};")
+                    log.info("Migrated SQLite queues table: added column %s", col_name)
+
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS post_jobs (
+                    task_id      TEXT PRIMARY KEY,
+                    kind         TEXT NOT NULL,
+                    payload_json TEXT NOT NULL,
+                    updated_time REAL NOT NULL DEFAULT 0.0,
+                    FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE
                 );
                 """
             )
@@ -151,32 +239,33 @@ class StateDatabase:
             cur.execute("CREATE INDEX IF NOT EXISTS idx_tasks_added ON tasks(added_time);")
             cur.execute("CREATE INDEX IF NOT EXISTS idx_segments_task ON segments(task_id);")
             cur.execute("CREATE INDEX IF NOT EXISTS idx_history_ts ON history(timestamp);")
-            self._conn.commit()
+            conn.commit()
 
     def get_journal_mode(self) -> str:
-        with self._lock:
-            row = self._conn.execute("PRAGMA journal_mode;").fetchone()
-            return str(row[0]).lower() if row else ""
+        row = self._get_conn().execute("PRAGMA journal_mode;").fetchone()
+        return str(row[0]).lower() if row else ""
 
     # ---------- Tasks ----------
 
     def upsert_task(self, data: Dict[str, Any]):
         now = time.time()
-        with self._lock:
-            self._conn.execute(
+        with self._tx() as conn:
+            conn.execute(
                 """
                 INSERT INTO tasks (
                     id, url, final_url, title, status, engine, mime_type, save_dir,
                     rate_limit_kbps, max_connections, format_profile, filepath, last_temp_file,
                     etag, last_modified, custom_headers_json, accept_ranges,
                     is_playlist, n_entries, added_time, updated_time,
-                    error_message, error_code, progress_percent, downloaded, total, queue_name, queue_order, description
+                    error_message, error_code, progress_percent, downloaded, total, queue_name, queue_order, description,
+                    expected_hash, hash_status
                 ) VALUES (
                     :id, :url, :final_url, :title, :status, :engine, :mime_type, :save_dir,
                     :rate_limit_kbps, :max_connections, :format_profile, :filepath, :last_temp_file,
                     :etag, :last_modified, :custom_headers_json, :accept_ranges,
                     :is_playlist, :n_entries, :added_time, :updated_time,
-                    :error_message, :error_code, :progress_percent, :downloaded, :total, :queue_name, :queue_order, :description
+                    :error_message, :error_code, :progress_percent, :downloaded, :total, :queue_name, :queue_order, :description,
+                    :expected_hash, :hash_status
                 )
                 ON CONFLICT(id) DO UPDATE SET
                     url                 = excluded.url,
@@ -205,7 +294,9 @@ class StateDatabase:
                     total               = excluded.total,
                     queue_name          = excluded.queue_name,
                     queue_order         = excluded.queue_order,
-                    description         = excluded.description;
+                    description         = excluded.description,
+                    expected_hash       = excluded.expected_hash,
+                    hash_status         = excluded.hash_status;
                 """,
                 {
                     "id": str(data["id"]),
@@ -223,7 +314,7 @@ class StateDatabase:
                     "last_temp_file": str(data.get("last_temp_file") or ""),
                     "etag": str(data.get("etag") or ""),
                     "last_modified": str(data.get("last_modified") or ""),
-                    "custom_headers_json": str(data.get("custom_headers_json") or ""),
+                    "custom_headers_json": protect_headers_json(str(data.get("custom_headers_json") or "")),
                     "accept_ranges": 1 if data.get("accept_ranges") else 0,
                     "is_playlist": 1 if data.get("is_playlist") else 0,
                     "n_entries": int(data.get("n_entries") or 0),
@@ -234,40 +325,44 @@ class StateDatabase:
                     "progress_percent": float(data.get("progress_percent") or 0.0),
                     "downloaded": int(data.get("downloaded") or 0),
                     "total": int(data.get("total") or 0),
-                    "queue_name": str(data.get("queue_name") or "main"),
+                    "queue_name": "main" if data.get("queue_name") is None else str(data.get("queue_name")),
                     "queue_order": int(data.get("queue_order") or 0),
                     "description": str(data.get("description") or ""),
+                    "expected_hash": str(data.get("expected_hash") or ""),
+                    "hash_status": str(data.get("hash_status") or ""),
                 },
             )
-            self._conn.commit()
 
     def delete_task(self, task_id: str):
-        with self._lock:
-            self._conn.execute("DELETE FROM segments WHERE task_id = ?;", (task_id,))
-            self._conn.execute("DELETE FROM tasks WHERE id = ?;", (task_id,))
-            self._conn.commit()
+        with self._tx() as conn:
+            conn.execute("DELETE FROM post_jobs WHERE task_id = ?;", (task_id,))
+            conn.execute("DELETE FROM segments WHERE task_id = ?;", (task_id,))
+            conn.execute("DELETE FROM tasks WHERE id = ?;", (task_id,))
 
     def load_tasks(self) -> List[Dict[str, Any]]:
-        with self._lock:
-            rows = self._conn.execute(
-                "SELECT * FROM tasks ORDER BY added_time ASC;"
-            ).fetchall()
-            out = []
-            for r in rows:
-                d = dict(r)
-                d["is_playlist"] = bool(d.get("is_playlist"))
-                d["accept_ranges"] = bool(d.get("accept_ranges"))
-                out.append(d)
-            return out
+        rows = self._get_conn().execute(
+            "SELECT * FROM tasks ORDER BY added_time ASC;"
+        ).fetchall()
+        out = []
+        for r in rows:
+            d = dict(r)
+            d["is_playlist"] = bool(d.get("is_playlist"))
+            d["accept_ranges"] = bool(d.get("accept_ranges"))
+            d["custom_headers_json"] = unprotect_headers_json(str(d.get("custom_headers_json") or ""))
+            out.append(d)
+        return out
 
     # ---------- Segments ----------
 
     def save_segments(self, task_id: str, segments: List[Dict[str, Any]]):
-        """Atomically replace persisted segment ranges for a task."""
-        with self._lock:
-            self._conn.execute("DELETE FROM segments WHERE task_id = ?;", (task_id,))
+        """Atomically replace persisted segment ranges for an existing task."""
+        with self._tx() as conn:
+            exists = conn.execute("SELECT 1 FROM tasks WHERE id = ?;", (task_id,)).fetchone()
+            if not exists:
+                return
+            conn.execute("DELETE FROM segments WHERE task_id = ?;", (task_id,))
             if segments:
-                self._conn.executemany(
+                conn.executemany(
                     """
                     INSERT INTO segments (task_id, seg_index, start_byte, end_byte, downloaded, status)
                     VALUES (?, ?, ?, ?, ?, ?);
@@ -284,60 +379,102 @@ class StateDatabase:
                         for idx, seg in enumerate(segments)
                     ],
                 )
-            self._conn.commit()
 
     def load_segments(self, task_id: str) -> List[Dict[str, Any]]:
-        with self._lock:
-            rows = self._conn.execute(
-                "SELECT seg_index, start_byte, end_byte, downloaded, status "
-                "FROM segments WHERE task_id = ? ORDER BY seg_index ASC;",
-                (task_id,),
-            ).fetchall()
-            return [
-                {
-                    "index": int(r["seg_index"]),
-                    "start_byte": int(r["start_byte"]),
-                    "end_byte": int(r["end_byte"]),
-                    "downloaded": int(r["downloaded"]),
-                    "status": str(r["status"]),
-                }
-                for r in rows
-            ]
+        rows = self._get_conn().execute(
+            "SELECT seg_index, start_byte, end_byte, downloaded, status "
+            "FROM segments WHERE task_id = ? ORDER BY seg_index ASC;",
+            (task_id,),
+        ).fetchall()
+        return [
+            {
+                "index": int(r["seg_index"]),
+                "start_byte": int(r["start_byte"]),
+                "end_byte": int(r["end_byte"]),
+                "downloaded": int(r["downloaded"]),
+                "status": str(r["status"]),
+            }
+            for r in rows
+        ]
 
     def clear_segments(self, task_id: str):
-        with self._lock:
-            self._conn.execute("DELETE FROM segments WHERE task_id = ?;", (task_id,))
-            self._conn.commit()
+        with self._tx() as conn:
+            conn.execute("DELETE FROM segments WHERE task_id = ?;", (task_id,))
+
+    # ---------- Post-Processing Jobs ----------
+
+    def save_post_job(self, task_id: str, kind: str, payload_json: str):
+        now = time.time()
+        with self._tx() as conn:
+            exists = conn.execute("SELECT 1 FROM tasks WHERE id = ?;", (task_id,)).fetchone()
+            if not exists:
+                return
+            conn.execute(
+                """
+                INSERT INTO post_jobs (task_id, kind, payload_json, updated_time)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(task_id) DO UPDATE SET
+                    kind         = excluded.kind,
+                    payload_json = excluded.payload_json,
+                    updated_time = excluded.updated_time;
+                """,
+                (str(task_id), str(kind), str(payload_json), now),
+            )
+
+    def load_post_jobs(self, kind: Optional[str] = None) -> List[Dict[str, Any]]:
+        conn = self._get_conn()
+        if kind:
+            rows = conn.execute(
+                "SELECT task_id, kind, payload_json, updated_time FROM post_jobs WHERE kind = ?;",
+                (str(kind),),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT task_id, kind, payload_json, updated_time FROM post_jobs;"
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def delete_post_job(self, task_id: str):
+        with self._tx() as conn:
+            conn.execute("DELETE FROM post_jobs WHERE task_id = ?;", (str(task_id),))
 
     # ---------- Queues ----------
 
     def load_queues(self) -> List[Dict[str, Any]]:
-        with self._lock:
-            rows = self._conn.execute(
-                "SELECT * FROM queues ORDER BY is_builtin DESC, rowid ASC;"
-            ).fetchall()
-            out = []
-            for r in rows:
-                d = dict(r)
-                d["running"] = bool(d.get("running", 1))
-                d["sched_start_enabled"] = bool(d.get("sched_start_enabled", 0))
-                d["sched_stop_enabled"] = bool(d.get("sched_stop_enabled", 0))
-                d["is_builtin"] = bool(d.get("is_builtin", 0))
-                out.append(d)
-            return out
+        rows = self._get_conn().execute(
+            "SELECT * FROM queues ORDER BY is_builtin DESC, rowid ASC;"
+        ).fetchall()
+        out = []
+        for r in rows:
+            d = dict(r)
+            d["running"] = bool(d.get("running", 1))
+            d["sched_start_enabled"] = bool(d.get("sched_start_enabled", 0))
+            d["sched_stop_enabled"] = bool(d.get("sched_stop_enabled", 0))
+            d["is_builtin"] = bool(d.get("is_builtin", 0))
+            d["sched_mode"] = str(d.get("sched_mode") or "recurring")
+            d["sched_date"] = str(d.get("sched_date") or "")
+            d["start_on_boot"] = bool(d.get("start_on_boot", 0))
+            d["retry_limit"] = int(d.get("retry_limit") if d.get("retry_limit") is not None else 3)
+            d["retry_wait_sec"] = int(d.get("retry_wait_sec") if d.get("retry_wait_sec") is not None else 30)
+            d["force_power"] = bool(d.get("force_power", 0))
+            d["post_on_stop"] = bool(d.get("post_on_stop", 0))
+            out.append(d)
+        return out
 
     def upsert_queue(self, data: Dict[str, Any]):
-        with self._lock:
-            self._conn.execute(
+        with self._tx() as conn:
+            conn.execute(
                 """
                 INSERT INTO queues (
                     id, name, max_concurrent, speed_limit_kbps, running,
                     sched_start_enabled, sched_start_time, sched_stop_enabled, sched_stop_time,
-                    repeat_days, post_action, is_builtin
+                    repeat_days, post_action, is_builtin,
+                    sched_mode, sched_date, start_on_boot, retry_limit, retry_wait_sec, force_power, post_on_stop
                 ) VALUES (
                     :id, :name, :max_concurrent, :speed_limit_kbps, :running,
                     :sched_start_enabled, :sched_start_time, :sched_stop_enabled, :sched_stop_time,
-                    :repeat_days, :post_action, :is_builtin
+                    :repeat_days, :post_action, :is_builtin,
+                    :sched_mode, :sched_date, :start_on_boot, :retry_limit, :retry_wait_sec, :force_power, :post_on_stop
                 )
                 ON CONFLICT(id) DO UPDATE SET
                     name                = excluded.name,
@@ -350,7 +487,14 @@ class StateDatabase:
                     sched_stop_time     = excluded.sched_stop_time,
                     repeat_days         = excluded.repeat_days,
                     post_action         = excluded.post_action,
-                    is_builtin          = excluded.is_builtin;
+                    is_builtin          = excluded.is_builtin,
+                    sched_mode          = excluded.sched_mode,
+                    sched_date          = excluded.sched_date,
+                    start_on_boot       = excluded.start_on_boot,
+                    retry_limit         = excluded.retry_limit,
+                    retry_wait_sec      = excluded.retry_wait_sec,
+                    force_power         = excluded.force_power,
+                    post_on_stop        = excluded.post_on_stop;
                 """,
                 {
                     "id": str(data["id"]),
@@ -365,23 +509,28 @@ class StateDatabase:
                     "repeat_days": str(data.get("repeat_days") if data.get("repeat_days") is not None else "0,1,2,3,4,5,6"),
                     "post_action": str(data.get("post_action") or "none"),
                     "is_builtin": 1 if data.get("is_builtin") else 0,
+                    "sched_mode": str(data.get("sched_mode") or "recurring"),
+                    "sched_date": str(data.get("sched_date") or ""),
+                    "start_on_boot": 1 if data.get("start_on_boot") else 0,
+                    "retry_limit": max(0, min(99, int(data.get("retry_limit") if data.get("retry_limit") is not None else 3))),
+                    "retry_wait_sec": max(5, min(3600, int(data.get("retry_wait_sec") if data.get("retry_wait_sec") is not None else 30))),
+                    "force_power": 1 if data.get("force_power") else 0,
+                    "post_on_stop": 1 if data.get("post_on_stop") else 0,
                 },
             )
-            self._conn.commit()
 
     def delete_queue(self, queue_id: str):
         if queue_id == "main":
             return
-        with self._lock:
-            self._conn.execute("UPDATE tasks SET queue_name = 'main' WHERE queue_name = ?;", (queue_id,))
-            self._conn.execute("DELETE FROM queues WHERE id = ? AND is_builtin = 0;", (queue_id,))
-            self._conn.commit()
+        with self._tx() as conn:
+            conn.execute("UPDATE tasks SET queue_name = 'main' WHERE queue_name = ?;", (queue_id,))
+            conn.execute("DELETE FROM queues WHERE id = ? AND is_builtin = 0;", (queue_id,))
 
     # ---------- History ----------
 
     def add_history(self, entry: Dict[str, Any], cap: int = HISTORY_CAP):
-        with self._lock:
-            self._conn.execute(
+        with self._tx() as conn:
+            conn.execute(
                 """
                 INSERT INTO history (
                     id, url, title, filepath, status, timestamp, duration, error_message, is_playlist
@@ -399,7 +548,7 @@ class StateDatabase:
                     None if entry.get("is_playlist") is None else (1 if entry.get("is_playlist") else 0),
                 ),
             )
-            self._conn.execute(
+            conn.execute(
                 """
                 DELETE FROM history
                 WHERE seq NOT IN (
@@ -408,39 +557,36 @@ class StateDatabase:
                 """,
                 (int(cap),),
             )
-            self._conn.commit()
 
     def read_history(self, limit: int = HISTORY_CAP) -> List[Dict[str, Any]]:
-        with self._lock:
-            rows = self._conn.execute(
-                """
-                SELECT id, url, title, filepath, status, timestamp, duration, error_message, is_playlist
-                FROM (
-                    SELECT * FROM history ORDER BY seq DESC LIMIT ?
-                )
-                ORDER BY seq ASC;
-                """,
-                (int(limit),),
-            ).fetchall()
-            out = []
-            for r in rows:
-                d = dict(r)
-                if d["is_playlist"] is not None:
-                    d["is_playlist"] = bool(d["is_playlist"])
-                out.append(d)
-            return out
+        rows = self._get_conn().execute(
+            """
+            SELECT id, url, title, filepath, status, timestamp, duration, error_message, is_playlist
+            FROM (
+                SELECT * FROM history ORDER BY seq DESC LIMIT ?
+            )
+            ORDER BY seq ASC;
+            """,
+            (int(limit),),
+        ).fetchall()
+        out = []
+        for r in rows:
+            d = dict(r)
+            if d["is_playlist"] is not None:
+                d["is_playlist"] = bool(d["is_playlist"])
+            out.append(d)
+        return out
 
     def clear_history(self):
-        with self._lock:
-            self._conn.execute("DELETE FROM history;")
-            self._conn.commit()
+        with self._tx() as conn:
+            conn.execute("DELETE FROM history;")
 
     def migrate_legacy_history(self, history_json_path: str):
         """One-time migration from legacy history.json into SQLite history table."""
         if not history_json_path or not os.path.isfile(history_json_path):
             return
-        with self._lock:
-            count = self._conn.execute("SELECT COUNT(*) FROM history;").fetchone()[0]
+        with self._write_lock:
+            count = self._get_conn().execute("SELECT COUNT(*) FROM history;").fetchone()[0]
             if count > 0:
                 return
             try:
@@ -448,35 +594,67 @@ class StateDatabase:
                     data = json.load(f)
                 if not isinstance(data, list):
                     return
-                for item in data[-HISTORY_CAP:]:
-                    if isinstance(item, dict):
-                        self._conn.execute(
-                            """
-                            INSERT INTO history (
-                                id, url, title, filepath, status, timestamp, duration, error_message, is_playlist
-                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
-                            """,
-                            (
-                                str(item.get("id") or ""),
-                                str(item.get("url") or ""),
-                                str(item.get("title") or ""),
-                                str(item.get("filepath") or ""),
-                                str(item.get("status") or ""),
-                                float(item.get("timestamp") or 0.0),
-                                item.get("duration"),
-                                item.get("error_message"),
-                                None if item.get("is_playlist") is None else (1 if item.get("is_playlist") else 0),
-                            ),
-                        )
-                self._conn.commit()
+                with self._tx() as conn:
+                    for item in data[-HISTORY_CAP:]:
+                        if isinstance(item, dict):
+                            conn.execute(
+                                """
+                                INSERT INTO history (
+                                    id, url, title, filepath, status, timestamp, duration, error_message, is_playlist
+                                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+                                """,
+                                (
+                                    str(item.get("id") or ""),
+                                    str(item.get("url") or ""),
+                                    str(item.get("title") or ""),
+                                    str(item.get("filepath") or ""),
+                                    str(item.get("status") or ""),
+                                    float(item.get("timestamp") or 0.0),
+                                    item.get("duration"),
+                                    item.get("error_message"),
+                                    None if item.get("is_playlist") is None else (1 if item.get("is_playlist") else 0),
+                                ),
+                            )
                 log.info("Migrated %d legacy history records from %s", len(data[-HISTORY_CAP:]), history_json_path)
+                try:
+                    os.replace(history_json_path, history_json_path + ".migrated")
+                except OSError:
+                    pass
             except Exception as e:
                 log.warning("Legacy history migration skipped: %s", e)
 
     def close(self):
-        with self._lock:
+        with self._write_lock:
+            self._closed = True
+            with self._conns_lock:
+                conns = list(self._all_conns)
+                self._all_conns.clear()
+            for conn in conns:
+                try:
+                    conn.commit()
+                except Exception:
+                    pass
+                try:
+                    conn.close()
+                except Exception:
+                    pass
             try:
-                self._conn.commit()
-                self._conn.close()
+                if hasattr(self._local, "conn"):
+                    delattr(self._local, "conn")
             except Exception:
                 pass
+            # Run WAL checkpoint(TRUNCATE) cleanly after all connections are closed
+            if os.path.isfile(self.db_path):
+                chk_conn = None
+                try:
+                    chk_conn = sqlite3.connect(self.db_path, timeout=5.0)
+                    chk_conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+                    chk_conn.commit()
+                except Exception:
+                    pass
+                finally:
+                    if chk_conn is not None:
+                        try:
+                            chk_conn.close()
+                        except Exception:
+                            pass

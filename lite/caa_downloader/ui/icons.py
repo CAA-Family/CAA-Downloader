@@ -1,12 +1,49 @@
 # -*- coding: utf-8 -*-
 """Vector QPainter line icons, typography/bidi helpers, ElidedLabel, and RTL-aware FlowLayout."""
 
+from collections import OrderedDict
 import math
 from typing import Dict, List, Optional
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from caa_downloader.ui.theme import current_tokens
+
+
+def set_stylesheet_cached(widget: QtWidgets.QWidget, qss: str) -> None:
+    """Apply `qss` only when it differs from the widget's last cached stylesheet to avoid Qt repolish churn."""
+    if widget is None:
+        return
+    prev = getattr(widget, "_caa_cached_qss", None)
+    if prev != qss:
+        widget._caa_cached_qss = qss
+        widget.setStyleSheet(qss)
+
+
+class LRUIconCache(OrderedDict):
+    """Bounded LRU dict for QIcon caching across repeated theme/accent/skin switches."""
+
+    def __init__(self, maxsize: int = 512):
+        super().__init__()
+        self.maxsize = max(32, int(maxsize or 512))
+
+    def get(self, key, default=None):
+        if key in self:
+            self.move_to_end(key)
+            return super().__getitem__(key)
+        return default
+
+    def __getitem__(self, key):
+        val = super().__getitem__(key)
+        self.move_to_end(key)
+        return val
+
+    def __setitem__(self, key, value):
+        if key in self:
+            self.move_to_end(key)
+        super().__setitem__(key, value)
+        while len(self) > self.maxsize:
+            self.popitem(last=False)
 
 
 def tabular_font(widget: QtWidgets.QWidget, point_size: Optional[float] = None, bold: bool = False):
@@ -48,6 +85,11 @@ def ltr_iso(text: str) -> str:
     return f"\u2066{text}\u2069" if text else ""
 
 
+def bidi_isolate(text: str) -> str:
+    """Wrap mixed-script text (e.g. Persian + Latin filenames) in Unicode FSI...PDI isolate."""
+    return f"\u2068{text}\u2069" if text else ""
+
+
 class ElidedLabel(QtWidgets.QLabel):
     """Single-line QLabel that smoothly elides overflowing text with '…'."""
 
@@ -75,14 +117,15 @@ class ElidedLabel(QtWidgets.QLabel):
         super().setText(self.fontMetrics().elidedText(self._full_text, self._elide_mode, w))
 
 
-_ICON_CACHE: Dict[tuple, QtGui.QIcon] = {}
+_ICON_CACHE: LRUIconCache = LRUIconCache(maxsize=512)
 
 
 def line_icon(name: str, color: str = "#aab4c5", size: int = 20) -> QtGui.QIcon:
     """Minimal outline icons drawn with QPainter (zero external asset dependencies)."""
     key = (name, color, size)
-    if key in _ICON_CACHE:
-        return _ICON_CACHE[key]
+    cached = _ICON_CACHE.get(key)
+    if cached is not None:
+        return cached
     scale = 3
     px = QtGui.QPixmap(size * scale, size * scale)
     px.fill(QtCore.Qt.transparent)
@@ -321,9 +364,11 @@ class FlowLayout(QtWidgets.QLayout):
         return bool(w and w.layoutDirection() == QtCore.Qt.RightToLeft)
 
     def doLayout(self, rect, testOnly):
+        left, top, right, bottom = self.getContentsMargins()
+        eff = rect.adjusted(+left, +top, -right, -bottom)
         rtl = self._is_rtl()
-        x = (rect.right() + 1) if rtl else rect.x()
-        y = rect.y()
+        x = (eff.right() + 1) if rtl else eff.x()
+        y = eff.y()
         lineHeight = 0
         for item in self.itemList:
             hint = item.sizeHint()
@@ -331,19 +376,17 @@ class FlowLayout(QtWidgets.QLayout):
             spaceX = self._hspacing
             spaceY = self._vspacing
             if rtl:
-                nextX = x - w - spaceX
-                if nextX < rect.left() and lineHeight > 0:
-                    x = rect.right() + 1
+                if (x - w) < eff.left() and lineHeight > 0:
+                    x = eff.right() + 1
                     y = y + lineHeight + spaceY
-                    nextX = x - w - spaceX
                     lineHeight = 0
                 if not testOnly:
                     item.setGeometry(QtCore.QRect(QtCore.QPoint(x - w, y), hint))
-                x = nextX
+                x = x - w - spaceX
             else:
                 nextX = x + w + spaceX
-                if nextX - spaceX > rect.right() and lineHeight > 0:
-                    x = rect.x()
+                if nextX - spaceX > eff.right() and lineHeight > 0:
+                    x = eff.x()
                     y = y + lineHeight + spaceY
                     nextX = x + w + spaceX
                     lineHeight = 0
@@ -351,4 +394,4 @@ class FlowLayout(QtWidgets.QLayout):
                     item.setGeometry(QtCore.QRect(QtCore.QPoint(x, y), hint))
                 x = nextX
             lineHeight = max(lineHeight, h)
-        return y + lineHeight - rect.y()
+        return y + lineHeight - rect.y() + bottom

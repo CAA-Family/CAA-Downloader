@@ -80,26 +80,96 @@
   const api = globalThis.browser || globalThis.chrome;
   if (!api || !api.runtime) return;
 
-  // ==================== 1) Alt-Key Bypass Tracking ====================
+  // ==================== 1) Alt Bypass & Ctrl Force-Intercept Tracking ====================
   function notifyAlt(down, clickBypass = false) {
     try {
       api.runtime.sendMessage({ type: "CAA_ALT_STATE", down: Boolean(down), clickBypass: Boolean(clickBypass) });
     } catch (_e) {}
   }
 
+  function notifyCtrl(down, clickForce = false) {
+    try {
+      api.runtime.sendMessage({ type: "CAA_CTRL_STATE", down: Boolean(down), clickForce: Boolean(clickForce) });
+    } catch (_e) {}
+  }
+
   window.addEventListener("keydown", (e) => {
     if (e.key === "Alt") notifyAlt(true);
+    if (e.key === "Control") notifyCtrl(true);
   }, true);
   window.addEventListener("keyup", (e) => {
     if (e.key === "Alt") notifyAlt(false);
+    if (e.key === "Control") notifyCtrl(false);
   }, true);
-  window.addEventListener("blur", () => notifyAlt(false), true);
+  window.addEventListener("blur", () => {
+    notifyAlt(false);
+    notifyCtrl(false);
+  }, true);
   window.addEventListener("mousedown", (e) => {
     if (e.altKey) notifyAlt(true, true);
+    if (e.ctrlKey && !e.altKey) notifyCtrl(true, true);
   }, true);
   window.addEventListener("click", (e) => {
     if (e.altKey) notifyAlt(true, true);
+    if (e.ctrlKey && !e.altKey) notifyCtrl(true, true);
   }, true);
+
+  function collectPageLinks(mode) {
+    const out = [];
+    const seen = new Set();
+    const pushUrl = (raw, label) => {
+      if (!raw || out.length >= 400) return;
+      let abs = "";
+      try {
+        abs = new URL(raw, window.location.href).href;
+      } catch (_e) {
+        return;
+      }
+      if (!/^https?:\/\//i.test(abs)) return;
+      const clean = abs.split("#")[0];
+      if (!clean || seen.has(clean)) return;
+      seen.add(clean);
+      out.push({ url: clean, filename: "", referer: window.location.href, label: String(label || "").slice(0, 80) });
+    };
+
+    if (mode === "selection") {
+      try {
+        const sel = window.getSelection();
+        if (sel && sel.rangeCount > 0) {
+          for (let i = 0; i < sel.rangeCount; i++) {
+            const range = sel.getRangeAt(i);
+            const frag = range.cloneContents();
+            frag.querySelectorAll("a[href], video[src], audio[src], source[src]").forEach((el) => {
+              pushUrl(el.getAttribute("href") || el.getAttribute("src") || "", el.textContent);
+            });
+            // Also check ancestor anchor if user highlighted text inside a single link
+            let anc = range.commonAncestorContainer;
+            if (anc && anc.nodeType !== 1) anc = anc.parentElement;
+            const closestA = anc && typeof anc.closest === "function" ? anc.closest("a[href]") : null;
+            if (closestA) pushUrl(closestA.getAttribute("href") || "", closestA.textContent);
+          }
+          // Fallback: extract bare http(s) URLs from selected plain text
+          const txt = sel.toString() || "";
+          const matches = txt.match(/https?:\/\/[^\s"'<>]+/gi) || [];
+          for (const m of matches) pushUrl(m, "");
+        }
+      } catch (_e) {}
+      return out;
+    }
+
+    // mode === "all": collect anchors and media links without expensive wildcard scans
+    try {
+      document.querySelectorAll("a[href]").forEach((a) => {
+        const href = a.getAttribute("href") || "";
+        if (!href || href.startsWith("#") || /^(javascript|mailto|tel):/i.test(href)) return;
+        pushUrl(href, a.textContent);
+      });
+      document.querySelectorAll("video[src], audio[src], source[src]").forEach((el) => {
+        pushUrl(el.getAttribute("src") || el.currentSrc || "", "");
+      });
+    } catch (_e) {}
+    return out;
+  }
 
   // ==================== 2) IDM-Style Anchored Video Panel ====================
   const MEDIA_PAGE_HOSTS = /(^|\.)(youtube\.com|youtu\.be|vimeo\.com|dailymotion\.com|twitch\.tv|aparat\.com|soundcloud\.com|tiktok\.com|instagram\.com)$/i;
@@ -123,6 +193,29 @@
   let observedEl = null;
   let rafPending = false;
   const boundVideos = new WeakSet();
+  const shadowHosts = new Set();
+  let lastDispatchUrl = "";
+  let lastDispatchTs = 0;
+  const IS_BROWSER_PROMISE_API = Boolean(globalThis.browser && globalThis.browser.runtime);
+
+  function indexShadowHostsFromNode(node) {
+    if (!node || node.nodeType !== 1) return;
+    if (node.shadowRoot && node !== hostEl) {
+      shadowHosts.add(node);
+    }
+    if (typeof node.querySelectorAll === "function" && node.children && node.children.length > 0 && node.children.length <= 200) {
+      try {
+        const walker = document.createTreeWalker(node, NodeFilter.SHOW_ELEMENT);
+        let cur = walker.nextNode();
+        let steps = 0;
+        while (cur && steps < 400) {
+          if (cur.shadowRoot && cur !== hostEl) shadowHosts.add(cur);
+          cur = walker.nextNode();
+          steps += 1;
+        }
+      } catch (_e) {}
+    }
+  }
 
   function isFullscreenActive() {
     return Boolean(
@@ -155,12 +248,13 @@
   function collectAllVideos(root = document, out = []) {
     try {
       root.querySelectorAll("video").forEach((v) => out.push(v));
-      // Also check open shadow roots on common custom player elements
-      root.querySelectorAll("*").forEach((el) => {
-        if (el.shadowRoot) {
-          el.shadowRoot.querySelectorAll("video").forEach((v) => out.push(v));
+      for (const sh of Array.from(shadowHosts)) {
+        if (!sh || !sh.isConnected || !sh.shadowRoot) {
+          shadowHosts.delete(sh);
+          continue;
         }
-      });
+        sh.shadowRoot.querySelectorAll("video").forEach((v) => out.push(v));
+      }
     } catch (_e) {}
     return out;
   }
@@ -242,13 +336,32 @@
     return Array.from(byUrl.values());
   }
 
+  function inferStreamFilename(s) {
+    if (!s || s.directPage) return "";
+    const url = String(s.url || "");
+    const pathPart = url.split("?")[0].split("#")[0];
+    // Never force a wrong extension onto adaptive streams (let downloader pick the real container)
+    if (/\.(m3u8|mpd)$/i.test(pathPart)) return "";
+    const mExt = pathPart.match(/\.(mp4|webm|mkv|m4v|mov|flv|ts|mp3|m4a|ogg|opus)$/i);
+    if (!mExt || !document.title) return "";
+    return `${document.title.slice(0, 80)}.${mExt[1].toLowerCase()}`;
+  }
+
   function dispatchStream(s) {
-    api.runtime.sendMessage({
-      type: "CAA_SEND_DOWNLOAD",
-      url: s.url,
-      filename: s.directPage ? "" : (document.title ? `${document.title.slice(0, 80)}.mp4` : ""),
-      referer: window.location.href
-    });
+    if (!s || !s.url) return;
+    const now = Date.now();
+    if (s.url === lastDispatchUrl && now - lastDispatchTs < 1500) return;
+    lastDispatchUrl = s.url;
+    lastDispatchTs = now;
+    try {
+      const maybe = api.runtime.sendMessage({
+        type: "CAA_SEND_DOWNLOAD",
+        url: s.url,
+        filename: inferStreamFilename(s),
+        referer: window.location.href
+      });
+      if (maybe && typeof maybe.catch === "function") maybe.catch(() => {});
+    } catch (_e) {}
   }
 
   function hideHost() {
@@ -423,10 +536,19 @@
     });
   }
 
-  api.runtime.onMessage.addListener((msg) => {
-    if (msg && msg.type === "CAA_STREAMS_UPDATED" && Array.isArray(msg.streams)) {
+  api.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+    if (!msg || typeof msg !== "object") return;
+    if (msg.type === "CAA_STREAMS_UPDATED" && Array.isArray(msg.streams)) {
       detectedStreams = msg.streams;
       scheduleSync();
+      return;
+    }
+    if (msg.type === "CAA_COLLECT_LINKS") {
+      const items = collectPageLinks(msg.mode === "selection" ? "selection" : "all");
+      if (typeof sendResponse === "function") {
+        sendResponse({ ok: true, items, pageUrl: window.location.href });
+      }
+      return true;
     }
   });
 
@@ -436,9 +558,43 @@
   document.addEventListener("fullscreenchange", scheduleSync);
   document.addEventListener("webkitfullscreenchange", scheduleSync);
 
+  function requestStreamsFromBackground() {
+    try {
+      if (IS_BROWSER_PROMISE_API) {
+        Promise.resolve(api.runtime.sendMessage({ type: "CAA_GET_STREAMS" }))
+          .then((res) => {
+            if (res && Array.isArray(res.streams)) detectedStreams = res.streams;
+            scheduleSync();
+          })
+          .catch(() => {});
+        return;
+      }
+      const maybe = api.runtime.sendMessage({ type: "CAA_GET_STREAMS" }, (res) => {
+        if (api.runtime && api.runtime.lastError) return;
+        if (res && Array.isArray(res.streams)) {
+          detectedStreams = res.streams;
+        }
+        scheduleSync();
+      });
+      if (maybe && typeof maybe.then === "function") {
+        maybe.then((res) => {
+          if (res && Array.isArray(res.streams)) detectedStreams = res.streams;
+          scheduleSync();
+        }).catch(() => {});
+      }
+    } catch (_e) {}
+  }
+
   let mutTimer = null;
   if (typeof MutationObserver !== "undefined" && document.documentElement) {
-    const mo = new MutationObserver(() => {
+    const mo = new MutationObserver((mutations) => {
+      for (const m of mutations) {
+        if (m.addedNodes) {
+          for (const n of m.addedNodes) {
+            if (n && n.nodeType === 1) indexShadowHostsFromNode(n);
+          }
+        }
+      }
       if (mutTimer) return;
       mutTimer = setTimeout(() => {
         mutTimer = null;
@@ -453,23 +609,18 @@
   setInterval(() => {
     if (window.location.href !== lastHref) {
       lastHref = window.location.href;
+      detectedStreams = [];
       dismissed = false;
       panelOpen = false;
       lastRenderKey = "";
+      requestStreamsFromBackground();
       scheduleSync();
     } else if (!dismissed) {
       syncOverlay();
     }
   }, 1200);
 
-  try {
-    api.runtime.sendMessage({ type: "CAA_GET_STREAMS" }, (res) => {
-      if (res && Array.isArray(res.streams)) {
-        detectedStreams = res.streams;
-      }
-      scheduleSync();
-    });
-  } catch (_e) {}
+  requestStreamsFromBackground();
 
   setTimeout(scheduleSync, 600);
   setTimeout(scheduleSync, 1800);

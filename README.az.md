@@ -4,55 +4,61 @@
 
 # CAA Downloader
 
-**Windows üçün sürətli, müasir və çoxbağlantılı yükləmə meneceri — Açıq Mənbəli Lite Versiyası (MIT) və tam funksiyalı Qapalı Mənbəli Full Versiya (Pulsuz).**
+**Sürətli, müasir və çoxbağlantılı yükləmə meneceri — Açıq Mənbəli Lite Versiyası (MIT) və Yerli Qorumalı Full Versiya (Pulsuz).**
 
-[![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011%20(64--bit)-0D9488?style=for-the-badge)](https://github.com/CAA-Family/CAA-Downloader/releases)
-[![Release](https://img.shields.io/github/v/release/CAA-Family/CAA-Downloader?style=for-the-badge&color=2563EB&label=Release)](https://github.com/CAA-Family/CAA-Downloader/releases)
+[![Platform](https://img.shields.io/badge/Windows-Available%20(v2.3.0)-0D9488?style=for-the-badge)](https://github.com/CAA-Family/CAA-Downloader/releases/tag/v2.3.0)
+[![Linux & macOS](https://img.shields.io/badge/Linux%20%26%20macOS-Coming%20Soon-64748B?style=for-the-badge)](https://github.com/CAA-Family/CAA-Downloader/releases)
 [![Lite License](https://img.shields.io/badge/Lite%20Edition-Open%20Source%20(MIT)-10B981?style=for-the-badge)](lite/)
-[![Full Edition](https://img.shields.io/badge/Full%20Edition-Closed%20Source%20(Free)-6366F1?style=for-the-badge)](https://github.com/CAA-Family/CAA-Downloader/releases/latest)
+[![Full Edition](https://img.shields.io/badge/Full%20Edition-Native%20Protected%20(Free)-6366F1?style=for-the-badge)](https://github.com/CAA-Family/CAA-Downloader/releases/latest)
 [![Telegram](https://img.shields.io/badge/Telegram-@CAA__Family-26A5E4?style=for-the-badge&logo=telegram&logoColor=white)](https://t.me/CAA_Family)
 
-[⬇️ Son Versiyanı Yüklə](https://github.com/CAA-Family/CAA-Downloader/releases/latest) · [📂 Açıq Mənbəli Lite Kodu](lite/) · [📢 Telegram Kanalı](https://t.me/CAA_Family) · [👤 Tərtibatçı ilə Əlaqə](https://t.me/CAA_Light) · [🌐 Bütün Keçidlər](https://tg.moein-light.cv)
+[⬇️ v2.3.0 Yüklə](https://github.com/CAA-Family/CAA-Downloader/releases/latest) · [📋 Dəyişikliklər](CHANGELOG.md) · [📂 Açıq Mənbəli Lite Kodu](lite/) · [📢 Telegram Kanalı](https://t.me/CAA_Family) · [👤 Tərtibatçı](https://t.me/CAA_Light) · [🌐 Bütün Keçidlər](https://tg.moein-light.cv)
 
 </div>
 
 ---
 
-## 📦 Bir Depoda İki Versiya (Açıq Mənbə & Qapalı Mənbə)
+## ✨ `v2.3.0` Yenilikləri
 
-> - **CAA Downloader Lite (Açıq Mənbə — MIT Lisenziyası):** Çoxbağlantılı HTTP/HTTPS mühərriki, SQLite yaddaşı, 2 müasir tema və **100% açıq mənbəli brauzer əlavəsi** daxil olmaqla tam mənbə kodu bu deponun [`lite/`](lite/) qovluğunda açıq şəkildə yerləşdirilib.
-> - **CAA Downloader Full (Qapalı Mənbə — Pulsuz Quraşdırma Paketi):** [Releases](https://github.com/CAA-Family/CAA-Downloader/releases) bölməsində `CAA_Downloader_Full_Setup.exe` kimi paylaşılır — +1200 onlayn media saytı, Pinterest və +200 şəkil qalereyası, üz qabığı və ID3 teqləri ilə Spotify trek/albom/pleylistləri, 10 tema + Windows Avtomatik Tema, çoxlu növbə planlayıcısı, avtomatik arxiv çıxarma, Sayt Toplayıcı və birbaşa media inteqrasiyalarını əhatə edir.
+- **Görünüş Mühərriki (5 Struktur Görünüş × 17 Rəng Teması = 85 Canlı Kombinasiya):** Yükləməni dayandırmadan interfeys strukturunu (*CAA Modern*, *Classic Manager*, *Pixel Material*, *Minimal Flow*, *Cyberpunk HUD*) və temanı canlı dəyişin — üstəlik **Snail Mode** və 4 dil (RTL daxil).
+- **67% Daha Az İnterfeys Komponenti & Sürətli Başlatma:** **Lazy Imports** və **Lazy Skin Mounting** ilə daha az yaddaş istifadəsi və ani açılış.
+- **Yerli Windows 11 İnteqrasiyası:** Tapşırıq çubuğu irəliləmə zolağı (`ITaskbarList3`) və interaktiv Windows bildirişləri (**Faylı Aç** / **Qovluqda Göstər**).
+- **HTTP/2 Mühərriki & Gücləndirilmiş Təhlükəsizlik:** `HTTP/2` (`h2`), domen üzrə bağlantı limiti, OS əsaslı şifrəli gizli saxlama və təcrid olunmuş SQLite WAL.
+- **Yenilənmiş Media Seçici & Brauzer Əlavəsi:** Video kəsimi, SponsorBlock, `MP4`/`MKV`, bölmələr, canlı **Popup İdarəetmə Paneli**, səhifə linklərinin toplu yüklənməsi və `Ctrl` məcburi tutma.
+- **Avtomatik Hash Yoxlaması & `.tar.*` Çıxarma:** `MD5`/`SHA-1`/`SHA-256`/`SHA-512`/`CRC32` + HTTP `Digest` və `.zip`, `.7z`, `.rar`, `.tar.gz`, `.tgz`, `.tar.xz`, `.tar.bz2` dəstəyi.
 
-| Xüsusiyyət | CAA Downloader Lite *(Açıq Mənbə · MIT)* | CAA Downloader Full *(Qapalı Mənbə · Pulsuz)* |
+---
+
+## 📦 İki Versiya — Bir Depo
+
+| Xüsusiyyət | CAA Downloader Lite *(Açıq Mənbə · MIT)* | CAA Downloader Full *(Yerli Qorumalı · Pulsuz)* |
 | :--- | :---: | :---: |
-| Çoxbağlantılı HTTP/HTTPS Mühərriki & Ağıllı Davam Etmə | ✅ | ✅ |
-| Açıq Mənbəli Brauzer Əlavəsi & Avtomatik Başlatma | ✅ | ✅ |
+| Çoxbağlantılı HTTP/2 Mühərriki & Ağıllı Davam Etmə | ✅ | ✅ |
+| Açıq Mənbəli Brauzer Əlavəsi, Toplu Tutma & Canlı Popup | ✅ | ✅ |
 | Canlı Sürət Limiti & Proksi (`HTTP` / `HTTPS` / `SOCKS5`) | ✅ | ✅ |
+| Windows 11 Tapşırıq Çubuğu & İnteraktiv Bildirişlər | ✅ | ✅ |
 | 4 Dil (`Azərbaycan`, `English`, `فارسی RTL`, `Türkçe`) | ✅ | ✅ |
-| İnterfeys Temaları | 2 Tema (*Frosted Daylight*, *Modern Carbon*) | **10 Tema + Avtomatik Windows Teması + 4 Vurğu Rəngi** |
-| **+1200 Onlayn Media Saytı** (Keyfiyyət, Altyazı & Pleylist) | ❌ | ✅ |
-| **Pinterest & +200 Şəkil Qalereyası** (Orijinal Keyfiyyət & Lövhələr) | ❌ | ✅ |
-| **Spotify Trek, Albom & Pleylist** (`MP3 320kbps` / `M4A` + Teq & Üz qabığı) | ❌ | ✅ |
-| Birbaşa Filimo & Namava İnteqrasiyası + Avtomatik Birləşdirmə | ❌ | ✅ |
-| Çoxlu Növbə, Gecə Planlayıcısı & Avtomatik Söndürmə | Tək `Main Queue` | ✅ |
-| Kütləvi Yükləmə (`[01..24]`), `.txt`/`.ef2` & Kateqoriya Qovluqları | ❌ | ✅ |
-| Şifrə Siyahılı Avtomatik Arxiv Çıxarma & Hash Yoxlaması | ❌ | ✅ |
-| Sayt Toplayıcı, Şifrəli Sayt Girişləri & Üzən Pəncərə | ❌ | ✅ |
-| Mənbə Kodu | **Açıq Mənbə ([`lite/`](lite/))** | Qapalı Mənbə (Windows Quraşdırıcı) |
-| Windows Quraşdırma Faylı | `CAA_Downloader_Lite_Setup.exe` (~40 MB) | `CAA_Downloader_Full_Setup.exe` (~100 MB) |
+| Görünüşlər & Temalar | 2 Tema (*Frosted Daylight*, *Modern Carbon*) | **5 Görünüş × 17 Tema (85 kombinasiya) + Auto-Theme + 4 Vurğu** |
+| **Snail Mode** (Bir Kliklə Sürət Azaltma) | ❌ | ✅ |
+| **+1200 Media Saytı** (Kəsim, SponsorBlock, Bölmə, Altyazı, Önbaxış) | ❌ | ✅ |
+| **+200 Şəkil Qalereyası & Musiqi Pleylistləri** | ❌ | ✅ |
+| Çoxlu Növbə, Gecə Planlayıcısı & Avtomatik Güc Əməliyyatları | Tək `Main Queue` | ✅ |
+| Avtomatik Arxiv Çıxarma (`.zip`/`.7z`/`.rar`/`.tar.*`) & Avtomatik Hash | ❌ | ✅ |
+| Mənbə Kodu | **Açıq Mənbə ([`lite/`](lite/))** | Yerli Qorumalı İkili Buraxılış |
 
 ---
 
 ## 🚀 Quraşdırma
 
-### Seçim 1: Hazır Windows Quraşdırma Paketi *(Tövsiyə olunur)*
-1. **[Releases](https://github.com/CAA-Family/CAA-Downloader/releases)** səhifəsindən istədiyiniz versiyanı yükləyin:
-   - **`CAA_Downloader_Full_Setup.exe`** *(Tam Versiya — Qapalı Mənbə, Pulsuz)* və ya
-   - **`CAA_Downloader_Lite_Setup.exe`** *(Yüngül Versiya — Açıq Mənbə, MIT)*.
-2. Quraşdırıcını işə salın və dilinizi (*Azərbaycan, English, فارسی, Türkçe*) seçin.
-3. *(İxtiyari — Brauzer Əlavəsi)* Proqramda **Parametrlər → Proksi və Şəbəkə → Əlavə Qovluğunu Aç** bölməsini açıb brauzerinizə (*Developer Mode → Load Unpacked*) əlavə edin.
+### Windows 10 / 11 (64-bit) — Hazır (`v2.3.0`)
+**[GitHub Releases (`v2.3.0`)](https://github.com/CAA-Family/CAA-Downloader/releases/tag/v2.3.0)** səhifəsindən yükləyin:
+- **Quraşdırıcı (Tövsiyə olunur):** `CAA_Downloader_v2.3.0_Windows_Setup.exe` (`89.9 MB`)
+- **Portativ (Portable):** `CAA_Downloader_v2.3.0_Windows_Portable.zip` (`117.1 MB`)
+- **Brauzer Əlavəsi:** `CAA_Browser_Extension_v2.3.0.zip` + bütövlük yoxlaması üçün `SHA256SUMS.txt`
 
-### Seçim 2: Açıq Mənbəli Lite Versiyasını Mənbədən İşə Salmaq
+### Linux (x64) & macOS (Apple Silicon) — *Tezliklə (Coming Soon)*
+- Yerli Linux (`.tar.gz`) və macOS (`.dmg`) paketləri tezliklə `v2.3.0` buraxılışına əlavə olunacaq.
+- Açıq mənbəli **Lite Versiyasını** indi mənbədən işə sala bilərsiniz:
 ```bash
 git clone https://github.com/CAA-Family/CAA-Downloader.git
 cd CAA-Downloader/lite

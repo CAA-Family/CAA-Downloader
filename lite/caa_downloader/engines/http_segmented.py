@@ -11,26 +11,122 @@ Multi-connection HTTP/HTTPS download engine (httpx[socks] + asyncio) with:
 """
 
 import asyncio
+import concurrent.futures
+import datetime
+import email.utils
+import errno
 import json
 import mimetypes
 import os
+import random
 import shutil
+import sys
 import threading
 import time
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional, Tuple
+from urllib.parse import urlparse
 
 import httpx
 
 from caa_downloader.constants import DEFAULT_USER_AGENT
 from caa_downloader.core.models import SegmentState
-from caa_downloader.core.rate_limiter import CompositeRateLimiter
+from caa_downloader.core.rate_limiter import CompositeRateLimiter, HostConnectionLimiter
 from caa_downloader.core.url_router import classify_file_category, decide_engine, url_filename
 from caa_downloader.engines.base import BaseDownloadWorker
 from caa_downloader.storage.logger import get_logger
-from caa_downloader.utils import parse_content_disposition, sanitize_filename, unique_filepath
+from caa_downloader.utils import (
+    parse_content_disposition,
+    redact_url_secrets,
+    sanitize_filename,
+    unique_filepath,
+)
 
 log = get_logger("engines.http_segmented")
+
+FTP_UNSUPPORTED_ERROR = "FTP links are not supported yet. Please use an HTTP or HTTPS link."
+_HTTP2_AVAILABLE: Optional[bool] = None
+_PATH_RESERVE_LOCK = threading.Lock()
+
+
+def _is_loopback_url(url: str) -> bool:
+    try:
+        host = (urlparse((url or "").strip()).hostname or "").lower()
+        return host in ("127.0.0.1", "localhost", "::1")
+    except Exception:
+        return False
+
+
+def is_http2_available() -> bool:
+    """Return True if optional `h2` package is importable for httpx HTTP/2 multiplexing."""
+    global _HTTP2_AVAILABLE
+    if _HTTP2_AVAILABLE is None:
+        try:
+            import h2  # noqa: F401
+            _HTTP2_AVAILABLE = True
+        except ImportError:
+            _HTTP2_AVAILABLE = False
+    return bool(_HTTP2_AVAILABLE)
+
+
+def is_unsupported_ftp_url(url: str) -> bool:
+    """Return True for `ftp://`, `ftps://`, or `sftp://` URLs not supported by httpx."""
+    try:
+        scheme = (urlparse((url or "").strip()).scheme or "").lower()
+        return scheme in ("ftp", "ftps", "sftp")
+    except Exception:
+        return False
+
+
+def parse_retry_after(
+    header_val: str,
+    *,
+    now: Optional[datetime.datetime] = None,
+    max_wait: float = 30.0,
+    min_wait: float = 0.3,
+) -> Optional[float]:
+    """Parse RFC 9110 `Retry-After` (delta seconds or HTTP-date) into clamped wait seconds."""
+    raw = (header_val or "").strip()
+    if not raw:
+        return None
+    try:
+        secs = float(raw)
+        return min(max_wait, max(min_wait, secs))
+    except ValueError:
+        pass
+    try:
+        dt = email.utils.parsedate_to_datetime(raw)
+        if dt is None:
+            return None
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=datetime.timezone.utc)
+        ref = now or datetime.datetime.now(datetime.timezone.utc)
+        if ref.tzinfo is None:
+            ref = ref.replace(tzinfo=datetime.timezone.utc)
+        delta = (dt - ref).total_seconds()
+        return min(max_wait, max(min_wait, delta))
+    except Exception:
+        return None
+
+
+def compute_backoff_delay(
+    attempt: int,
+    *,
+    base: float = 0.6,
+    cap: float = 30.0,
+    jitter_ratio: float = 0.25,
+    retry_after: str = "",
+    now: Optional[datetime.datetime] = None,
+) -> float:
+    """Exponential backoff with jitter, honoring server `Retry-After` headers when present."""
+    ra = parse_retry_after(retry_after, now=now, max_wait=cap)
+    if ra is not None:
+        return ra
+    exp = min(cap, base * (2.0 ** max(0, int(attempt) - 1)))
+    if jitter_ratio > 0:
+        spread = exp * jitter_ratio
+        exp = max(0.1, exp + random.uniform(-spread, spread))
+    return min(cap, exp)
 
 
 @dataclass
@@ -49,6 +145,16 @@ class ProbeResult:
     status_code: int = 0
     error: str = ""
     is_media_page: bool = False
+    digest: str = ""
+
+
+def _extract_http_digest(headers) -> str:
+    return ""
+    try:
+        from caa_downloader.tools.hasher import parse_http_digest_header
+        return parse_http_digest_header(d_hdr, rd_hdr)
+    except Exception:
+        return ""
 
 
 def resolve_http_filename(url: str, final_url: str, content_disp: str, mime: str) -> str:
@@ -86,6 +192,9 @@ def probe_url_head(
     Lightweight synchronous probe (HEAD with Range: bytes=0-0 fallback) used by the
     interactive Add URL dialog and Refresh Download Address validation.
     """
+    if is_unsupported_ftp_url(url):
+        return ProbeResult(ok=False, url=url, error=FTP_UNSUPPORTED_ERROR)
+
     headers = {
         "User-Agent": (user_agent or "").strip() or DEFAULT_USER_AGENT,
         "Accept": "*/*",
@@ -96,80 +205,99 @@ def probe_url_head(
             if k and v is not None:
                 headers[str(k)] = str(v)
 
+    use_h2 = is_http2_available()
+    eff_trust_env = False if (not proxy and _is_loopback_url(url)) else trust_env
     client_kw: Dict[str, Any] = {
         "follow_redirects": True,
-        "trust_env": trust_env,
+        "trust_env": eff_trust_env,
+        "http2": use_h2,
         "timeout": httpx.Timeout(connect=timeout, read=timeout, write=timeout, pool=timeout),
         "headers": headers,
     }
     if proxy:
         client_kw["proxy"] = proxy
 
-    try:
-        with httpx.Client(**client_kw) as client:
-            resp = client.head(url)
-            status = resp.status_code
-            final_url = str(resp.url)
-            mime = (resp.headers.get("content-type") or "").split(";", 1)[0].strip().lower()
-            cd = resp.headers.get("content-disposition") or ""
-            cl_raw = resp.headers.get("content-length", "")
-            total = int(cl_raw) if cl_raw.isdigit() else 0
-            accept_ranges = "bytes" in (resp.headers.get("accept-ranges") or "").lower()
-            etag = (resp.headers.get("etag") or "").strip()
-            last_mod = (resp.headers.get("last-modified") or "").strip()
+    for _proto_try in range(2 if use_h2 else 1):
+        try:
+            try:
+                client_ctx = httpx.Client(**client_kw)
+            except ImportError:
+                client_kw["http2"] = False
+                use_h2 = False
+                client_ctx = httpx.Client(**client_kw)
+            with client_ctx as client:
+                resp = client.head(url)
+                status = resp.status_code
+                final_url = str(resp.url)
+                mime = (resp.headers.get("content-type") or "").split(";", 1)[0].strip().lower()
+                cd = resp.headers.get("content-disposition") or ""
+                cl_raw = resp.headers.get("content-length", "")
+                total = int(cl_raw) if cl_raw.isdigit() else 0
+                accept_ranges = "bytes" in (resp.headers.get("accept-ranges") or "").lower()
+                etag = (resp.headers.get("etag") or "").strip()
+                last_mod = (resp.headers.get("last-modified") or "").strip()
+                digest = _extract_http_digest(resp.headers)
 
-            # Fall back to a 1-byte Range GET if HEAD is rejected or incomplete
-            if status in (403, 405, 501) or (status < 400 and (total == 0 or not accept_ranges)):
-                try:
-                    with client.stream("GET", url, headers={"Range": "bytes=0-0"}) as g:
-                        g_status = g.status_code
-                        if g_status in (200, 206):
-                            status = g_status
-                            final_url = str(g.url)
-                            mime = (g.headers.get("content-type") or "").split(";", 1)[0].strip().lower()
-                            cd = g.headers.get("content-disposition") or cd
-                            etag = (g.headers.get("etag") or etag).strip()
-                            last_mod = (g.headers.get("last-modified") or last_mod).strip()
-                            if g_status == 206:
-                                accept_ranges = True
-                                cr_tot = _parse_total_from_content_range(g.headers.get("content-range", ""))
-                                if cr_tot > 0:
-                                    total = cr_tot
-                            else:
-                                g_cl = g.headers.get("content-length", "")
-                                if g_cl.isdigit():
-                                    total = int(g_cl)
-                                if "bytes" in (g.headers.get("accept-ranges") or "").lower():
+                # Fall back to a 1-byte Range GET if HEAD is rejected or incomplete
+                if status in (403, 405, 501) or (status < 400 and (total == 0 or not accept_ranges)):
+                    try:
+                        with client.stream("GET", url, headers={"Range": "bytes=0-0"}) as g:
+                            g_status = g.status_code
+                            if g_status in (200, 206):
+                                status = g_status
+                                final_url = str(g.url)
+                                mime = (g.headers.get("content-type") or "").split(";", 1)[0].strip().lower()
+                                cd = g.headers.get("content-disposition") or cd
+                                etag = (g.headers.get("etag") or etag).strip()
+                                last_mod = (g.headers.get("last-modified") or last_mod).strip()
+                                digest = _extract_http_digest(g.headers) or digest
+                                if g_status == 206:
                                     accept_ranges = True
-                except Exception:
-                    pass
+                                    cr_tot = _parse_total_from_content_range(g.headers.get("content-range", ""))
+                                    if cr_tot > 0:
+                                        total = cr_tot
+                                else:
+                                    g_cl = g.headers.get("content-length", "")
+                                    if g_cl.isdigit():
+                                        total = int(g_cl)
+                                    if "bytes" in (g.headers.get("accept-ranges") or "").lower():
+                                        accept_ranges = True
+                    except Exception:
+                        pass
 
-            if status >= 400:
+                if status >= 400:
+                    return ProbeResult(
+                        ok=False, url=url, final_url=final_url, status_code=status,
+                        error=f"HTTP {status} {resp.reason_phrase or ''}".strip(),
+                    )
+
+                is_media = decide_engine(final_url, mime, cd) == "media"
+                fname = resolve_http_filename(url, final_url, cd, mime)
+                cat = classify_file_category(title=fname, url=final_url, mime=mime, engine="media" if is_media else "direct")
                 return ProbeResult(
-                    ok=False, url=url, final_url=final_url, status_code=status,
-                    error=f"HTTP {status} {resp.reason_phrase or ''}".strip(),
+                    ok=True,
+                    url=url,
+                    final_url=final_url,
+                    filename=fname,
+                    total=total,
+                    mime_type=mime,
+                    accept_ranges=accept_ranges,
+                    etag=etag,
+                    last_modified=last_mod,
+                    content_disposition=cd,
+                    category=cat,
+                    status_code=status,
+                    is_media_page=is_media,
+                    digest=digest,
                 )
-
-            is_media = decide_engine(final_url, mime, cd) == "media"
-            fname = resolve_http_filename(url, final_url, cd, mime)
-            cat = classify_file_category(title=fname, url=final_url, mime=mime, engine="media" if is_media else "direct")
-            return ProbeResult(
-                ok=True,
-                url=url,
-                final_url=final_url,
-                filename=fname,
-                total=total,
-                mime_type=mime,
-                accept_ranges=accept_ranges,
-                etag=etag,
-                last_modified=last_mod,
-                content_disposition=cd,
-                category=cat,
-                status_code=status,
-                is_media_page=is_media,
-            )
-    except Exception as e:
-        return ProbeResult(ok=False, url=url, error=f"{type(e).__name__}: {e}"[:260])
+        except httpx.ProtocolError:
+            if client_kw.get("http2"):
+                client_kw["http2"] = False
+                continue
+            return ProbeResult(ok=False, url=url, error="ProtocolError during probe")
+        except Exception as e:
+            return ProbeResult(ok=False, url=url, error=f"{type(e).__name__}: {e}"[:260])
+    return ProbeResult(ok=False, url=url, error="Probe failed")
 
 
 class _FallbackToSingle(Exception):
@@ -180,17 +308,82 @@ class _HardHttpError(Exception):
     """Non-retryable HTTP error (e.g., 401/403/404)."""
 
 
+class _UserError(Exception):
+    """Clean user-facing error message emitted without Python exception class prefix."""
+
+
+def _is_strong_etag(etag: str) -> bool:
+    """RFC 9110 §13.1.5: If-Range requires a strong validator (Weak ETags `W/...` are invalid)."""
+    e = (etag or "").strip()
+    return bool(e) and not e.lower().startswith("w/")
+
+
+def _try_mark_windows_sparse(file_obj) -> bool:
+    """
+    Mark a newly created Windows NTFS file as sparse (`FSCTL_SET_SPARSE`) before `truncate(total)`.
+    Prevents Windows NTFS Valid Data Length (VDL) synchronous multi-GB zero-fill stalls when
+    high-offset segments flush before earlier segments finish. Safe no-op on non-NTFS/non-Windows.
+    """
+    if sys.platform != "win32":
+        return False
+    try:
+        import ctypes
+        from ctypes import wintypes
+        import msvcrt
+
+        FSCTL_SET_SPARSE = 0x000900C4
+        handle = msvcrt.get_osfhandle(file_obj.fileno())
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        dev_io = k32.DeviceIoControl
+        dev_io.argtypes = [
+            wintypes.HANDLE,
+            wintypes.DWORD,
+            wintypes.LPVOID,
+            wintypes.DWORD,
+            wintypes.LPVOID,
+            wintypes.DWORD,
+            ctypes.POINTER(wintypes.DWORD),
+            wintypes.LPVOID,
+        ]
+        dev_io.restype = wintypes.BOOL
+        bytes_ret = wintypes.DWORD(0)
+        return bool(
+            dev_io(wintypes.HANDLE(handle), FSCTL_SET_SPARSE, None, 0, None, 0, ctypes.byref(bytes_ret), None)
+        )
+    except Exception:
+        return False
+
+
+def _is_windows_sparse_file(path: str) -> bool:
+    if sys.platform != "win32" or not path or not os.path.isfile(path):
+        return False
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        FILE_ATTRIBUTE_SPARSE_FILE = 0x00000200
+        INVALID_FILE_ATTRIBUTES = 0xFFFFFFFF
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        get_attr = k32.GetFileAttributesW
+        get_attr.argtypes = [wintypes.LPCWSTR]
+        get_attr.restype = wintypes.DWORD
+        attrs = int(get_attr(os.path.abspath(path)))
+        return attrs != INVALID_FILE_ATTRIBUTES and bool(attrs & FILE_ATTRIBUTE_SPARSE_FILE)
+    except Exception:
+        return False
+
+
 class HttpSegmentedWorker(BaseDownloadWorker):
     """
     IDM-grade multi-connection HTTP/HTTPS download worker powered by httpx[socks] + asyncio.
     """
 
-    CHUNK_SIZE = 64 * 1024
-    WRITE_BUFFER_SIZE = 256 * 1024        # 256 KB buffered disk flush per segment
+    CHUNK_SIZE = 64 * 1024                # 64 KB stream read chunks (smooth progress, Snail Mode & Pause)
+    WRITE_BUFFER_SIZE = 1024 * 1024       # 1 MB buffered disk flush per segment
     MIN_SEGMENT_TOTAL = 256 * 1024        # files >= 256 KB use multi-connection segmentation
     MIN_SPLIT_REMAINING = 128 * 1024      # dynamic work-stealing threshold
-    SEGMENT_MAX_RETRIES = 4
-    SINGLE_MAX_RETRIES = 3
+    SEGMENT_MAX_RETRIES = 6
+    SINGLE_MAX_RETRIES = 4
     SEGMENT_SAVE_INTERVAL = 1.5           # seconds between periodic segment DB flushes
 
     def __init__(
@@ -214,6 +407,7 @@ class HttpSegmentedWorker(BaseDownloadWorker):
         expected_etag: str = "",
         expected_last_modified: str = "",
         rate_limiter: Optional[CompositeRateLimiter] = None,
+        host_limiter: Optional[HostConnectionLimiter] = None,
         allow_media_fallback: bool = False,
         on_segments_persist: Optional[Callable[[str, List[Dict[str, Any]]], None]] = None,
         parent=None,
@@ -237,6 +431,7 @@ class HttpSegmentedWorker(BaseDownloadWorker):
         self.expected_etag = (expected_etag or "").strip()
         self.expected_last_modified = (expected_last_modified or "").strip()
         self.rate_limiter = rate_limiter
+        self.host_limiter = host_limiter
         self.allow_media_fallback = allow_media_fallback
         self.on_segments_persist = on_segments_persist
 
@@ -254,21 +449,29 @@ class HttpSegmentedWorker(BaseDownloadWorker):
                 h[str(k)] = str(v)
         return h
 
-    def _build_async_client(self, max_conns: int) -> httpx.AsyncClient:
+    def _build_async_client(self, max_conns: int, *, use_http2: Optional[bool] = None) -> httpx.AsyncClient:
         limits = httpx.Limits(
-            max_connections=max(4, max_conns + 2),
-            max_keepalive_connections=max(4, max_conns),
+            max_connections=max(8, max_conns + 4),
+            max_keepalive_connections=max(8, max_conns),
+            keepalive_expiry=30.0,
         )
+        eff_h2 = is_http2_available() if use_http2 is None else bool(use_http2)
+        eff_trust_env = False if (not self.proxy and _is_loopback_url(self.url)) else self.trust_env
         kw: Dict[str, Any] = {
             "follow_redirects": True,
-            "trust_env": self.trust_env,
-            "timeout": httpx.Timeout(connect=20.0, read=30.0, write=30.0, pool=15.0),
+            "trust_env": eff_trust_env,
+            "http2": eff_h2,
+            "timeout": httpx.Timeout(connect=20.0, read=45.0, write=30.0, pool=20.0),
             "headers": self._base_headers(),
             "limits": limits,
         }
         if self.proxy:
             kw["proxy"] = self.proxy
-        return httpx.AsyncClient(**kw)
+        try:
+            return httpx.AsyncClient(**kw)
+        except ImportError:
+            kw["http2"] = False
+            return httpx.AsyncClient(**kw)
 
     async def _interruptible_sleep(self, seconds: float) -> bool:
         end = time.monotonic() + seconds
@@ -305,35 +508,54 @@ class HttpSegmentedWorker(BaseDownloadWorker):
         """
         if self.existing_temp_file and self.existing_temp_file.endswith(".part"):
             part_path = self.existing_temp_file
+            os.makedirs(os.path.dirname(os.path.abspath(part_path)), exist_ok=True)
             base_name = os.path.basename(part_path[:-5])
             final_dir = self.download_dir
+            os.makedirs(final_dir, exist_ok=True)
             final_path = os.path.join(final_dir, base_name)
             return final_path, part_path, False
 
         os.makedirs(self.download_dir, exist_ok=True)
-        candidate = os.path.join(self.download_dir, fname)
-        if self.conflict_policy == "skip" and os.path.isfile(candidate):
-            return candidate, "", True
-        if self.conflict_policy == "overwrite":
-            final_path = candidate
-        else:
-            final_path = unique_filepath(self.download_dir, fname)
-
-        part_dir = self.temp_dir if (self.temp_dir and os.path.isdir(self.temp_dir)) else os.path.dirname(final_path)
+        part_dir = self.temp_dir if (self.temp_dir and os.path.isdir(self.temp_dir)) else self.download_dir
         os.makedirs(part_dir, exist_ok=True)
-        part_path = os.path.join(part_dir, os.path.basename(final_path) + ".part")
-        return final_path, part_path, False
 
-    async def _async_probe(self, client: httpx.AsyncClient) -> Tuple[int, str, str, str, int, bool, str, str]:
+        with _PATH_RESERVE_LOCK:
+            candidate = os.path.join(self.download_dir, fname)
+            if self.conflict_policy == "skip" and os.path.isfile(candidate):
+                return candidate, "", True
+            if self.conflict_policy == "overwrite":
+                final_path = candidate
+                part_path = os.path.join(part_dir, os.path.basename(final_path) + ".part")
+                return final_path, part_path, False
+            extra_dirs = [part_dir] if os.path.normcase(part_dir) != os.path.normcase(self.download_dir) else None
+            # Atomically reserve unique .part filename on disk so concurrent tasks with the
+            # same filename never open/overwrite the same .part file ([WinError 32]).
+            stem, ext = os.path.splitext(fname)
+            final_path = unique_filepath(self.download_dir, fname, extra_dirs=extra_dirs)
+            part_path = os.path.join(part_dir, os.path.basename(final_path) + ".part")
+            for idx in range(1, 200):
+                try:
+                    fd = os.open(part_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                    os.close(fd)
+                    break
+                except FileExistsError:
+                    cand_name = f"{stem} ({idx}){ext}"
+                    final_path = os.path.join(self.download_dir, cand_name)
+                    part_path = os.path.join(part_dir, cand_name + ".part")
+                except OSError:
+                    break
+            return final_path, part_path, False
+
+    async def _async_probe(self, client: httpx.AsyncClient) -> Tuple[int, str, str, str, int, bool, str, str, str]:
         """
         Probe remote resource metadata using HEAD with a 1-byte Range GET fallback.
-        Returns (status, final_url, mime, cd, total, accept_ranges, etag, last_modified).
+        Returns (status, final_url, mime, cd, total, accept_ranges, etag, last_modified, digest).
         """
         attempt = 0
         while attempt < self.SINGLE_MAX_RETRIES:
             attempt += 1
             if self._stopped():
-                return 0, self.url, "", "", 0, False, "", ""
+                return 0, self.url, "", "", 0, False, "", "", ""
             try:
                 resp = await client.head(self.url)
                 status = resp.status_code
@@ -345,14 +567,17 @@ class HttpSegmentedWorker(BaseDownloadWorker):
                 accept_ranges = "bytes" in (resp.headers.get("accept-ranges") or "").lower()
                 etag = (resp.headers.get("etag") or "").strip()
                 last_mod = (resp.headers.get("last-modified") or "").strip()
+                digest = _extract_http_digest(resp.headers)
 
                 if status in (429, 500, 502, 503, 504) and attempt < self.SINGLE_MAX_RETRIES:
-                    wait_s = min(10.0, float(attempt * 1.5))
-                    ra = resp.headers.get("retry-after", "")
-                    if ra.isdigit():
-                        wait_s = min(30.0, max(0.5, float(int(ra))))
+                    wait_s = compute_backoff_delay(
+                        attempt,
+                        base=0.8,
+                        cap=30.0,
+                        retry_after=resp.headers.get("retry-after", ""),
+                    )
                     if not await self._interruptible_sleep(wait_s):
-                        return 0, self.url, "", "", 0, False, "", ""
+                        return 0, self.url, "", "", 0, False, "", "", ""
                     continue
 
                 if status in (403, 405, 501) or (status < 400 and (total == 0 or not accept_ranges)):
@@ -366,6 +591,7 @@ class HttpSegmentedWorker(BaseDownloadWorker):
                                 cd = g.headers.get("content-disposition") or cd
                                 etag = (g.headers.get("etag") or etag).strip()
                                 last_mod = (g.headers.get("last-modified") or last_mod).strip()
+                                digest = _extract_http_digest(g.headers) or digest
                                 if gs == 206:
                                     accept_ranges = True
                                     cr_tot = _parse_total_from_content_range(g.headers.get("content-range", ""))
@@ -385,15 +611,16 @@ class HttpSegmentedWorker(BaseDownloadWorker):
 
                 if status >= 400:
                     raise _HardHttpError(f"HTTP {status} {resp.reason_phrase or 'HTTP Error'}".strip())
-                return status, final_url, mime, cd, total, accept_ranges, etag, last_mod
+                return status, final_url, mime, cd, total, accept_ranges, etag, last_mod, digest
             except _HardHttpError:
                 raise
             except (httpx.TimeoutException, httpx.TransportError) as e:
                 if self._stopped():
-                    return 0, self.url, "", "", 0, False, "", ""
+                    return 0, self.url, "", "", 0, False, "", "", ""
                 if attempt < self.SINGLE_MAX_RETRIES:
-                    if not await self._interruptible_sleep(float(attempt * 1.0)):
-                        return 0, self.url, "", "", 0, False, "", ""
+                    wait_s = compute_backoff_delay(attempt, base=0.7, cap=15.0)
+                    if not await self._interruptible_sleep(wait_s):
+                        return 0, self.url, "", "", 0, False, "", "", ""
                     continue
                 raise e
         raise httpx.TransportError("Probe failed after retries")
@@ -450,23 +677,43 @@ class HttpSegmentedWorker(BaseDownloadWorker):
     ):
         segments, resuming = self._build_or_restore_segments(total, n_conns, part_path, etag, last_mod)
         already_done = sum(s.downloaded for s in segments)
+        part_dir = os.path.dirname(os.path.abspath(part_path))
+        final_dir = os.path.dirname(os.path.abspath(final_path))
+        os.makedirs(part_dir, exist_ok=True)
         if not resuming:
-            if not self._check_disk_space(os.path.dirname(part_path), total):
-                raise OSError("Not enough free disk space")
+            if not self._check_disk_space(part_dir, total):
+                raise _UserError("Not enough free disk space")
+            if os.path.splitdrive(part_dir)[0].lower() != os.path.splitdrive(final_dir)[0].lower():
+                if not self._check_disk_space(final_dir, total):
+                    raise _UserError("Not enough free disk space")
             with open(part_path, "wb") as f:
+                _try_mark_windows_sparse(f)
                 f.truncate(total)
         else:
-            if not self._check_disk_space(os.path.dirname(part_path), max(0, total - already_done)):
-                raise OSError("Not enough free disk space")
+            # Non-sparse NTFS .part already reserves `total` bytes on disk; only check remaining when sparse
+            part_needed = max(0, total - already_done) if _is_windows_sparse_file(part_path) else 0
+            if part_needed > 0 and not self._check_disk_space(part_dir, part_needed):
+                raise _UserError("Not enough free disk space")
+            if os.path.splitdrive(part_dir)[0].lower() != os.path.splitdrive(final_dir)[0].lower():
+                if not self._check_disk_space(final_dir, total):
+                    raise _UserError("Not enough free disk space")
 
         self.sig_file.emit(self.task_id, part_path)
 
         fo = open(part_path, "r+b")
-        file_lock = threading.Lock()
+        write_exec = concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix="caa_disk")
+        loop = asyncio.get_running_loop()
         buffered_by_seg: Dict[int, int] = {s.index: 0 for s in segments}
+        writing_by_seg: Dict[int, int] = {s.index: 0 for s in segments}
         recent_bytes = [0]
         fatal_error: List[BaseException] = []
         fallback_flag = [False]
+        io_failed = [False]
+        use_if_range = [_is_strong_etag(etag)]
+
+        def _write_at(pos: int, payload: bytes):
+            fo.seek(pos)
+            fo.write(payload)
 
         def persist_segments_now():
             if self.on_segments_persist:
@@ -487,13 +734,23 @@ class HttpSegmentedWorker(BaseDownloadWorker):
             best_unclaimed = 0
             for s in segments:
                 if s.status == "active":
-                    in_flight = s.start_byte + s.downloaded + buffered_by_seg.get(s.index, 0)
+                    in_flight = (
+                        s.start_byte
+                        + s.downloaded
+                        + buffered_by_seg.get(s.index, 0)
+                        + writing_by_seg.get(s.index, 0)
+                    )
                     unclaimed = (s.end_byte + 1) - in_flight
                     if unclaimed > best_unclaimed:
                         best_unclaimed = unclaimed
                         best = s
             if best is not None and best_unclaimed >= self.MIN_SPLIT_REMAINING:
-                in_flight = best.start_byte + best.downloaded + buffered_by_seg.get(best.index, 0)
+                in_flight = (
+                    best.start_byte
+                    + best.downloaded
+                    + buffered_by_seg.get(best.index, 0)
+                    + writing_by_seg.get(best.index, 0)
+                )
                 mid = in_flight + (best_unclaimed // 2)
                 old_end = best.end_byte
                 best.end_byte = mid - 1
@@ -506,6 +763,7 @@ class HttpSegmentedWorker(BaseDownloadWorker):
                 )
                 segments.append(new_seg)
                 buffered_by_seg[new_seg.index] = 0
+                writing_by_seg[new_seg.index] = 0
                 log.debug(
                     "Task %s dynamic split seg#%d -> seg#%d [%d..%d]",
                     self.task_id[:8], best.index, new_seg.index, new_seg.start_byte, new_seg.end_byte,
@@ -513,17 +771,33 @@ class HttpSegmentedWorker(BaseDownloadWorker):
                 return new_seg
             return None
 
-        def flush_buf(seg: SegmentState, buf: bytearray):
+        async def flush_buf(seg: SegmentState, buf: bytearray):
             if not buf:
                 return
-            write_pos = seg.start_byte + seg.downloaded
+            if io_failed[0]:
+                buf.clear()
+                buffered_by_seg[seg.index] = 0
+                return
             data = bytes(buf)
-            with file_lock:
-                fo.seek(write_pos)
-                fo.write(data)
-            seg.downloaded += len(data)
+            n_write = len(data)
             buf.clear()
             buffered_by_seg[seg.index] = 0
+            writing_by_seg[seg.index] = writing_by_seg.get(seg.index, 0) + n_write
+            write_pos = seg.start_byte + seg.downloaded
+            try:
+                await loop.run_in_executor(write_exec, _write_at, write_pos, data)
+                seg.downloaded += n_write
+            except OSError as exc:
+                io_failed[0] = True
+                err_obj: BaseException = (
+                    _UserError("Not enough free disk space")
+                    if getattr(exc, "errno", None) == errno.ENOSPC
+                    else exc
+                )
+                fatal_error.append(err_obj)
+                raise
+            finally:
+                writing_by_seg[seg.index] = max(0, writing_by_seg.get(seg.index, 0) - n_write)
 
         async def run_segment(seg: SegmentState):
             buf = bytearray()
@@ -539,24 +813,45 @@ class HttpSegmentedWorker(BaseDownloadWorker):
                     if start_off > end_off:
                         break
                     req_headers = {"Range": f"bytes={start_off}-{end_off}"}
-                    if etag:
+                    sent_if_range = False
+                    if use_if_range[0] and etag:
                         req_headers["If-Range"] = etag
+                        sent_if_range = True
+                    bytes_this_attempt = 0
+                    slot_acquired = False
+                    if self.host_limiter is not None:
+                        slot_acquired = await self.host_limiter.acquire_async(
+                            final_url, self.per_host_limit, should_stop=self._stopped, task_id=self.task_id
+                        )
+                        if not slot_acquired:
+                            return
 
                     try:
                         async with client.stream("GET", final_url, headers=req_headers) as resp:
                             status = resp.status_code
-                            if status == 200 and start_off > 0:
-                                fallback_flag[0] = True
-                                return
-                            if status == 200 and start_off == 0 and end_off < total - 1:
+                            if status == 200 and (start_off > 0 or (start_off == 0 and end_off < total - 1)):
+                                if sent_if_range:
+                                    if use_if_range[0]:
+                                        use_if_range[0] = False
+                                        log.info(
+                                            "Task %s server returned 200 with If-Range; retrying Range without If-Range",
+                                            self.task_id[:8],
+                                        )
+                                    attempt = max(0, attempt - 1)
+                                    continue
                                 fallback_flag[0] = True
                                 return
                             if status in (429, 500, 502, 503, 504):
                                 if attempt < self.SEGMENT_MAX_RETRIES:
-                                    wait_s = min(10.0, float(attempt * 1.2))
-                                    ra = resp.headers.get("retry-after", "")
-                                    if ra.isdigit():
-                                        wait_s = min(30.0, max(0.3, float(int(ra))))
+                                    wait_s = compute_backoff_delay(
+                                        attempt,
+                                        base=0.7,
+                                        cap=30.0,
+                                        retry_after=resp.headers.get("retry-after", ""),
+                                    )
+                                    if slot_acquired and self.host_limiter is not None:
+                                        self.host_limiter.release(final_url, task_id=self.task_id)
+                                        slot_acquired = False
                                     if not await self._interruptible_sleep(wait_s):
                                         return
                                     continue
@@ -566,7 +861,7 @@ class HttpSegmentedWorker(BaseDownloadWorker):
 
                             async for chunk in resp.aiter_bytes(chunk_size=self.CHUNK_SIZE):
                                 if self._stopped() or fatal_error or fallback_flag[0]:
-                                    flush_buf(seg, buf)
+                                    await flush_buf(seg, buf)
                                     return
                                 if not chunk:
                                     continue
@@ -574,7 +869,7 @@ class HttpSegmentedWorker(BaseDownloadWorker):
                                 # Respect dynamic end_byte shrinkage atomically
                                 allowed = (seg.end_byte + 1) - (seg.start_byte + seg.downloaded + len(buf))
                                 if allowed <= 0:
-                                    flush_buf(seg, buf)
+                                    await flush_buf(seg, buf)
                                     return
                                 if len(chunk) > allowed:
                                     chunk = chunk[:allowed]
@@ -584,6 +879,7 @@ class HttpSegmentedWorker(BaseDownloadWorker):
                                 buffered_by_seg[seg.index] = len(buf)
                                 recent_bytes[0] += n
                                 seg_win_bytes += n
+                                bytes_this_attempt += n
 
                                 now = time.monotonic()
                                 if now - seg_win_start >= 0.4:
@@ -592,35 +888,48 @@ class HttpSegmentedWorker(BaseDownloadWorker):
                                     seg_win_bytes = 0
 
                                 if len(buf) >= self.WRITE_BUFFER_SIZE:
-                                    flush_buf(seg, buf)
+                                    await flush_buf(seg, buf)
 
                                 if self.rate_limiter is not None:
                                     ok = await self.rate_limiter.acquire(n, should_stop=self._stopped)
                                     if not ok:
-                                        flush_buf(seg, buf)
+                                        await flush_buf(seg, buf)
                                         return
 
                                 if (seg.start_byte + seg.downloaded + len(buf)) > seg.end_byte:
-                                    flush_buf(seg, buf)
+                                    await flush_buf(seg, buf)
                                     break
 
-                            flush_buf(seg, buf)
-                            # Reset retry counter if progress was made
+                            await flush_buf(seg, buf)
+                            # Reset retry counter whenever forward progress was achieved
+                            if bytes_this_attempt > 0:
+                                attempt = 0
                             if seg.remaining == 0:
                                 break
                             if attempt < self.SEGMENT_MAX_RETRIES:
-                                if not await self._interruptible_sleep(0.4 * attempt):
+                                if slot_acquired and self.host_limiter is not None:
+                                    self.host_limiter.release(final_url, task_id=self.task_id)
+                                    slot_acquired = False
+                                if not await self._interruptible_sleep(compute_backoff_delay(max(1, attempt), base=0.4, cap=8.0)):
                                     return
                                 continue
                             raise httpx.RemoteProtocolError(
                                 f"Segment #{seg.index} ended early ({seg.remaining} bytes left)"
                             )
                     except _HardHttpError as e:
-                        flush_buf(seg, buf)
+                        await flush_buf(seg, buf)
                         fatal_error.append(e)
                         return
+                    except OSError:
+                        # Disk write / ENOSPC already recorded in fatal_error by flush_buf
+                        return
                     except (httpx.TimeoutException, httpx.TransportError) as e:
-                        flush_buf(seg, buf)
+                        try:
+                            await flush_buf(seg, buf)
+                        except OSError:
+                            return
+                        if bytes_this_attempt > 0:
+                            attempt = 0
                         if self._stopped() or fatal_error or fallback_flag[0]:
                             return
                         log.warning(
@@ -628,13 +937,27 @@ class HttpSegmentedWorker(BaseDownloadWorker):
                             self.task_id[:8], seg.index, attempt, self.SEGMENT_MAX_RETRIES, e,
                         )
                         if attempt < self.SEGMENT_MAX_RETRIES:
-                            if not await self._interruptible_sleep(min(6.0, 0.7 * attempt)):
+                            if slot_acquired and self.host_limiter is not None:
+                                self.host_limiter.release(final_url, task_id=self.task_id)
+                                slot_acquired = False
+                            if not await self._interruptible_sleep(compute_backoff_delay(max(1, attempt), base=0.6, cap=12.0)):
                                 return
                             continue
                         fatal_error.append(e)
                         return
+                    finally:
+                        if slot_acquired and self.host_limiter is not None:
+                            self.host_limiter.release(final_url, task_id=self.task_id)
+                            slot_acquired = False
             finally:
-                flush_buf(seg, buf)
+                if buf and not io_failed[0]:
+                    try:
+                        await flush_buf(seg, buf)
+                    except OSError:
+                        pass
+                else:
+                    buf.clear()
+                    buffered_by_seg[seg.index] = 0
                 seg.speed = 0.0
                 if seg.remaining == 0:
                     seg.status = "done"
@@ -664,7 +987,10 @@ class HttpSegmentedWorker(BaseDownloadWorker):
                 smooth_speed = inst if smooth_speed <= 0 else (0.35 * inst + 0.65 * smooth_speed)
                 last_emit = now
 
-                dl_bytes = sum(s.downloaded + buffered_by_seg.get(s.index, 0) for s in segments)
+                dl_bytes = sum(
+                    s.downloaded + buffered_by_seg.get(s.index, 0) + writing_by_seg.get(s.index, 0)
+                    for s in segments
+                )
                 dl_bytes = min(total, dl_bytes)
                 active_cnt = sum(1 for s in segments if s.status == "active")
                 pct = (100.0 * dl_bytes / total) if total > 0 else 0.0
@@ -706,11 +1032,15 @@ class HttpSegmentedWorker(BaseDownloadWorker):
                 await rep_task
             except asyncio.CancelledError:
                 pass
+            write_exec.shutdown(wait=True)
             try:
-                with file_lock:
+                if not io_failed[0]:
                     fo.flush()
                     os.fsync(fo.fileno())
-                    fo.close()
+            except Exception:
+                pass
+            try:
+                fo.close()
             except Exception:
                 pass
 
@@ -785,22 +1115,39 @@ class HttpSegmentedWorker(BaseDownloadWorker):
                 return
 
             resume_offset = 0
+            # Guard: never treat a pre-allocated sparse/segmented .part file as sequentially downloaded!
             if accept_ranges and part_path and os.path.isfile(part_path):
-                try:
-                    resume_offset = os.path.getsize(part_path)
-                except OSError:
-                    resume_offset = 0
+                if self.existing_segments or _is_windows_sparse_file(part_path):
+                    try:
+                        os.remove(part_path)
+                    except OSError:
+                        pass
+                else:
+                    try:
+                        resume_offset = os.path.getsize(part_path)
+                    except OSError:
+                        resume_offset = 0
 
             req_headers = {}
             if resume_offset > 0:
                 req_headers["Range"] = f"bytes={resume_offset}-"
 
+            bytes_this_attempt = 0
+            slot_acquired = False
+            if self.host_limiter is not None:
+                slot_acquired = await self.host_limiter.acquire_async(
+                    final_url, self.per_host_limit, should_stop=self._stopped, task_id=self.task_id
+                )
+                if not slot_acquired:
+                    if self.cancel_event.is_set():
+                        self.sig_error.emit(self.task_id, "canceled")
+                    return
             try:
                 async with client.stream("GET", final_url, headers=req_headers) as resp:
                     status = resp.status_code
                     if status == 416 and resume_offset > 0:
                         srv_tot = _parse_total_from_content_range(resp.headers.get("content-range", ""))
-                        if srv_tot == resume_offset:
+                        if srv_tot == resume_offset and not self.existing_segments:
                             self._finalize_move(part_path, final_path)
                             self.sig_done.emit(self.task_id, final_path)
                             return
@@ -812,10 +1159,15 @@ class HttpSegmentedWorker(BaseDownloadWorker):
                         continue
 
                     if status in (429, 500, 502, 503, 504) and attempt < self.SINGLE_MAX_RETRIES:
-                        wait_s = min(10.0, float(attempt * 1.5))
-                        ra = resp.headers.get("retry-after", "")
-                        if ra.isdigit():
-                            wait_s = min(30.0, max(0.5, float(int(ra))))
+                        wait_s = compute_backoff_delay(
+                            attempt,
+                            base=0.8,
+                            cap=30.0,
+                            retry_after=resp.headers.get("retry-after", ""),
+                        )
+                        if slot_acquired and self.host_limiter is not None:
+                            self.host_limiter.release(final_url, task_id=self.task_id)
+                            slot_acquired = False
                         if not await self._interruptible_sleep(wait_s):
                             if self.cancel_event.is_set():
                                 self.sig_error.emit(self.task_id, "canceled")
@@ -836,7 +1188,7 @@ class HttpSegmentedWorker(BaseDownloadWorker):
                         total = int(cl) if cl.isdigit() else known_total
 
                     if total > 0 and not self._check_disk_space(os.path.dirname(part_path), max(0, total - downloaded)):
-                        raise OSError("Not enough free disk space")
+                        raise _UserError("Not enough free disk space")
 
                     self.sig_file.emit(self.task_id, part_path)
                     last_emit = time.monotonic()
@@ -844,53 +1196,59 @@ class HttpSegmentedWorker(BaseDownloadWorker):
                     win_bytes = 0
                     smooth_speed = 0.0
 
-                    with open(part_path, open_mode) as fo:
-                        async for chunk in resp.aiter_bytes(chunk_size=self.CHUNK_SIZE):
-                            if self.cancel_event.is_set():
-                                fo.flush()
-                                self.sig_error.emit(self.task_id, "canceled")
-                                return
-                            if self.pause_event.is_set():
-                                fo.flush()
-                                return
-                            if not chunk:
-                                continue
-
-                            fo.write(chunk)
-                            n = len(chunk)
-                            downloaded += n
-                            win_bytes += n
-
-                            if self.rate_limiter is not None:
-                                ok = await self.rate_limiter.acquire(n, should_stop=self._stopped)
-                                if not ok:
+                    try:
+                        with open(part_path, open_mode) as fo:
+                            async for chunk in resp.aiter_bytes(chunk_size=self.CHUNK_SIZE):
+                                if self.cancel_event.is_set():
                                     fo.flush()
-                                    if self.cancel_event.is_set():
-                                        self.sig_error.emit(self.task_id, "canceled")
+                                    self.sig_error.emit(self.task_id, "canceled")
                                     return
+                                if self.pause_event.is_set():
+                                    fo.flush()
+                                    return
+                                if not chunk:
+                                    continue
 
-                            now = time.monotonic()
-                            if now - last_emit >= self.PROGRESS_INTERVAL:
-                                dt = max(0.001, now - win_start)
-                                inst = win_bytes / dt
-                                smooth_speed = inst if smooth_speed <= 0 else (0.35 * inst + 0.65 * smooth_speed)
-                                win_start = now
-                                win_bytes = 0
-                                last_emit = now
-                                pct = (100.0 * downloaded / total) if total > 0 else 0.0
-                                eta = int((total - downloaded) / smooth_speed) if (total > downloaded and smooth_speed > 1.0) else None
-                                self.sig_progress.emit(self.task_id, {
-                                    "status": "downloading",
-                                    "downloaded": downloaded,
-                                    "total": total,
-                                    "speed": smooth_speed,
-                                    "eta": eta,
-                                    "percent": min(100.0, pct),
-                                    "active_connections": 1,
-                                    "segments": [],
-                                })
-                        fo.flush()
-                        os.fsync(fo.fileno())
+                                fo.write(chunk)
+                                n = len(chunk)
+                                downloaded += n
+                                win_bytes += n
+                                bytes_this_attempt += n
+
+                                if self.rate_limiter is not None:
+                                    ok = await self.rate_limiter.acquire(n, should_stop=self._stopped)
+                                    if not ok:
+                                        fo.flush()
+                                        if self.cancel_event.is_set():
+                                            self.sig_error.emit(self.task_id, "canceled")
+                                        return
+
+                                now = time.monotonic()
+                                if now - last_emit >= self.PROGRESS_INTERVAL:
+                                    dt = max(0.001, now - win_start)
+                                    inst = win_bytes / dt
+                                    smooth_speed = inst if smooth_speed <= 0 else (0.35 * inst + 0.65 * smooth_speed)
+                                    win_start = now
+                                    win_bytes = 0
+                                    last_emit = now
+                                    pct = (100.0 * downloaded / total) if total > 0 else 0.0
+                                    eta = int((total - downloaded) / smooth_speed) if (total > downloaded and smooth_speed > 1.0) else None
+                                    self.sig_progress.emit(self.task_id, {
+                                        "status": "downloading",
+                                        "downloaded": downloaded,
+                                        "total": total,
+                                        "speed": smooth_speed,
+                                        "eta": eta,
+                                        "percent": min(100.0, pct),
+                                        "active_connections": 1,
+                                        "segments": [],
+                                    })
+                            fo.flush()
+                            os.fsync(fo.fileno())
+                    except OSError as exc:
+                        if getattr(exc, "errno", None) == errno.ENOSPC:
+                            raise _UserError("Not enough free disk space")
+                        raise
 
                     if self.cancel_event.is_set():
                         self.sig_error.emit(self.task_id, "canceled")
@@ -922,38 +1280,78 @@ class HttpSegmentedWorker(BaseDownloadWorker):
             except _HardHttpError:
                 raise
             except (httpx.TimeoutException, httpx.TransportError) as e:
+                if bytes_this_attempt > 0 and accept_ranges:
+                    attempt = 0
                 if self.cancel_event.is_set():
                     self.sig_error.emit(self.task_id, "canceled")
                     return
                 if self.pause_event.is_set():
                     return
                 if attempt < self.SINGLE_MAX_RETRIES:
-                    if not await self._interruptible_sleep(float(attempt * 1.2)):
+                    if slot_acquired and self.host_limiter is not None:
+                        self.host_limiter.release(final_url, task_id=self.task_id)
+                        slot_acquired = False
+                    if not await self._interruptible_sleep(compute_backoff_delay(max(1, attempt), base=0.8, cap=15.0)):
                         if self.cancel_event.is_set():
                             self.sig_error.emit(self.task_id, "canceled")
                         return
                     continue
                 raise e
+            finally:
+                if slot_acquired and self.host_limiter is not None:
+                    self.host_limiter.release(final_url, task_id=self.task_id)
+                    slot_acquired = False
 
-    async def _run_async(self):
+    async def _run_async(self, *, use_http2: Optional[bool] = None):
         n_conns = max(1, min(self.max_connections, self.per_host_limit))
-        async with self._build_async_client(n_conns) as client:
-            status, final_url, mime, cd, total, accept_ranges, etag, last_mod = await self._async_probe(client)
-            if self.cancel_event.is_set():
-                self.sig_error.emit(self.task_id, "canceled")
-                return
-            if self.pause_event.is_set():
-                return
+        eff_h2 = is_http2_available() if use_http2 is None else bool(use_http2)
+        try:
+            async with self._build_async_client(n_conns, use_http2=eff_h2) as client:
+                status, final_url, mime, cd, total, accept_ranges, etag, last_mod, digest = await self._async_probe(client)
+                if self.cancel_event.is_set():
+                    self.sig_error.emit(self.task_id, "canceled")
+                    return
+                if self.pause_event.is_set():
+                    return
 
-            if self.allow_media_fallback and decide_engine(final_url, mime, cd) == "media":
-                log.info("Probe saw HTML page (%s) for %s", mime, self.url)
-                self.sig_fallback_media.emit(self.task_id)
-                return
+                if self.allow_media_fallback and decide_engine(final_url, mime, cd) == "media":
+                    log.info("Probe saw media/HTML (%s) for %s -> routing to media engine", mime, redact_url_secrets(self.url))
+                    self.sig_fallback_media.emit(self.task_id)
+                    return
 
-            fname = resolve_http_filename(self.url, final_url, cd, mime)
-            final_path, part_path, skip_existing = self._resolve_paths(fname)
-            if skip_existing:
-                sz = os.path.getsize(final_path)
+                fname = resolve_http_filename(self.url, final_url, cd, mime)
+                final_path, part_path, skip_existing = self._resolve_paths(fname)
+                proto_lbl = "HTTP/2" if eff_h2 else "HTTP/1.1"
+                self.sig_log.emit(
+                    self.task_id,
+                    f"Connected ({proto_lbl}, status={status}, size={total}, ranges={'yes' if accept_ranges else 'no'})",
+                )
+                if skip_existing:
+                    sz = os.path.getsize(final_path)
+                    self.sig_meta.emit(self.task_id, {
+                        "title": os.path.basename(final_path),
+                        "is_playlist": False,
+                        "n_entries": 1,
+                        "mime_type": mime,
+                        "final_url": final_url,
+                        "etag": etag,
+                        "last_modified": last_mod,
+                        "accept_ranges": accept_ranges,
+                        "digest": digest,
+                    })
+                    self.sig_progress.emit(self.task_id, {
+                        "status": "finished",
+                        "downloaded": sz,
+                        "total": sz,
+                        "speed": 0.0,
+                        "eta": 0,
+                        "percent": 100.0,
+                        "active_connections": 0,
+                        "segments": [],
+                    })
+                    self.sig_done.emit(self.task_id, final_path)
+                    return
+
                 self.sig_meta.emit(self.task_id, {
                     "title": os.path.basename(final_path),
                     "is_playlist": False,
@@ -963,49 +1361,35 @@ class HttpSegmentedWorker(BaseDownloadWorker):
                     "etag": etag,
                     "last_modified": last_mod,
                     "accept_ranges": accept_ranges,
+                    "digest": digest,
                 })
-                self.sig_progress.emit(self.task_id, {
-                    "status": "finished",
-                    "downloaded": sz,
-                    "total": sz,
-                    "speed": 0.0,
-                    "eta": 0,
-                    "percent": 100.0,
-                    "active_connections": 0,
-                    "segments": [],
-                })
-                self.sig_done.emit(self.task_id, final_path)
-                return
 
-            self.sig_meta.emit(self.task_id, {
-                "title": os.path.basename(final_path),
-                "is_playlist": False,
-                "n_entries": 1,
-                "mime_type": mime,
-                "final_url": final_url,
-                "etag": etag,
-                "last_modified": last_mod,
-                "accept_ranges": accept_ranges,
-            })
-
-            use_segmented = accept_ranges and total >= self.MIN_SEGMENT_TOTAL and n_conns > 1
-            if use_segmented:
-                try:
-                    await self._download_segmented(
-                        client, final_url, final_path, part_path, total, etag, last_mod, n_conns
-                    )
-                    return
-                except _FallbackToSingle:
-                    log.info("Task %s falling back to single-stream download", self.task_id[:8])
+                use_segmented = accept_ranges and total >= self.MIN_SEGMENT_TOTAL and (n_conns > 1 or bool(self.existing_segments))
+                if use_segmented:
                     try:
-                        if os.path.exists(part_path):
-                            os.remove(part_path)
-                    except OSError:
-                        pass
-                    if self.on_segments_persist:
-                        self.on_segments_persist(self.task_id, [])
+                        await self._download_segmented(
+                            client, final_url, final_path, part_path, total, etag, last_mod, n_conns
+                        )
+                        return
+                    except _FallbackToSingle:
+                        log.info("Task %s falling back to single-stream download", self.task_id[:8])
+                        try:
+                            if os.path.exists(part_path):
+                                os.remove(part_path)
+                        except OSError:
+                            pass
+                        self.existing_segments = []
+                        if self.on_segments_persist:
+                            self.on_segments_persist(self.task_id, [])
 
-            await self._download_single_stream(client, final_url, final_path, part_path, total, accept_ranges)
+                await self._download_single_stream(client, final_url, final_path, part_path, total, accept_ranges)
+        except httpx.ProtocolError as pe:
+            if eff_h2 and not self._stopped():
+                log.info("Task %s HTTP/2 protocol issue (%s); retrying over HTTP/1.1", self.task_id[:8], pe)
+                self.sig_log.emit(self.task_id, "HTTP/2 protocol error detected; falling back to HTTP/1.1")
+                await self._run_async(use_http2=False)
+                return
+            raise
 
     def run(self):
         if self.cancel_event.is_set():
@@ -1013,17 +1397,20 @@ class HttpSegmentedWorker(BaseDownloadWorker):
             return
         if self.pause_event.is_set():
             return
+        if is_unsupported_ftp_url(self.url):
+            self.sig_error.emit(self.task_id, FTP_UNSUPPORTED_ERROR)
+            return
         try:
             asyncio.run(self._run_async())
-        except _HardHttpError as e:
+        except (_HardHttpError, _UserError) as e:
             if self.cancel_event.is_set():
                 self.sig_error.emit(self.task_id, "canceled")
             elif not self.pause_event.is_set():
-                log.warning("HTTP error for %s: %s", self.url, e)
+                log.warning("HTTP error for %s: %s", redact_url_secrets(self.url), e)
                 self.sig_error.emit(self.task_id, str(e))
         except Exception as e:
             if self.cancel_event.is_set():
                 self.sig_error.emit(self.task_id, "canceled")
             elif not self.pause_event.is_set():
-                log.warning("HttpSegmentedWorker failed for %s: %s", self.url, e)
+                log.warning("HttpSegmentedWorker failed for %s: %s", redact_url_secrets(self.url), e)
                 self.sig_error.emit(self.task_id, f"{type(e).__name__}: {e}"[:300])

@@ -12,8 +12,10 @@ from caa_downloader.constants import DEFAULT_USER_AGENT, HISTORY_CAP
 from caa_downloader.paths import ensure_dir, platform_config_dir
 from caa_downloader.storage.database import StateDatabase
 from caa_downloader.storage.logger import get_logger
+from caa_downloader.storage.secret_vault import is_protected_secret, protect_secret, unprotect_secret
 
 log = get_logger("storage.config")
+_SECRET_FIELDS = ("proxy_pass", "rpc_token")
 
 
 def default_downloads_dir() -> str:
@@ -46,6 +48,7 @@ class Settings:
     rpc_token: str = ""
     rpc_silent_start: bool = False
     browser_exception_domains: List[str] = field(default_factory=list)
+    check_updates_on_startup: bool = True
 
 
 @dataclass
@@ -72,12 +75,19 @@ class ConfigManager:
         self.load()
 
     def load(self):
+        needs_mig = False
         if os.path.exists(self.config_path):
             try:
                 with open(self.config_path, "r", encoding="utf-8") as f:
                     data = json.load(f)
                 known = {fl.name for fl in dataclasses.fields(Settings)}
                 filtered = {k: v for k, v in data.items() if k in known}
+                for sk in _SECRET_FIELDS:
+                    rv = filtered.get(sk)
+                    if isinstance(rv, str) and rv:
+                        if not is_protected_secret(rv):
+                            needs_mig = True
+                        filtered[sk] = unprotect_secret(rv)
                 self.settings = Settings(**filtered)
             except Exception as e:
                 log.warning("Failed to load config.json: %s", e)
@@ -86,12 +96,19 @@ class ConfigManager:
         if not (self.settings.rpc_token or "").strip():
             self.settings.rpc_token = secrets.token_hex(16)
             self.save()
+        elif needs_mig:
+            self.save()
 
     def save(self):
         ensure_dir(self.base_dir)
+        payload = asdict(self.settings)
+        for sk in _SECRET_FIELDS:
+            v = payload.get(sk)
+            if isinstance(v, str) and v:
+                payload[sk] = protect_secret(v)
         tmp = self.config_path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(asdict(self.settings), f, ensure_ascii=False, indent=2)
+            json.dump(payload, f, ensure_ascii=False, indent=2)
         os.replace(tmp, self.config_path)
 
     def add_history(self, entry: HistoryEntry):

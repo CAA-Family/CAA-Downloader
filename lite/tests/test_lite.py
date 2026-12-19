@@ -32,6 +32,7 @@ from caa_downloader.ui.theme import THEME_ORDER, apply_app_theme, current_theme_
 
 app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 cfg = ConfigManager(base_dir=os.path.join(_ISO, "lite_cfg"))
+cfg.settings.proxy_mode = "none"
 apply_app_theme("frosted_daylight")
 assert THEME_ORDER == ("frosted_daylight", "modern_carbon"), f"Unexpected themes: {THEME_ORDER}"
 
@@ -79,9 +80,15 @@ class _QuietHandler(http.server.SimpleHTTPRequestHandler):
         pass
 
 
-with socketserver.TCPServer(("127.0.0.1", 0), _QuietHandler) as httpd:
+class _ThreadingServer(socketserver.ThreadingTCPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+
+with _ThreadingServer(("127.0.0.1", 0), _QuietHandler) as httpd:
     port = httpd.server_address[1]
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    info_d = None
     try:
         tid = win.mgr.add_task(f"http://127.0.0.1:{port}/sample.bin", save_dir=dl_dir)
         info_d = DownloadInfoDialog(win.mgr, tid, win.tr, win)
@@ -98,15 +105,15 @@ with socketserver.TCPServer(("127.0.0.1", 0), _QuietHandler) as httpd:
         with open(t.filepath, "rb") as f:
             got_sha = hashlib.sha256(f.read()).hexdigest()
         assert got_sha == expected_sha, "SHA-256 mismatch!"
-        info_d.close()
-        info_d.deleteLater()
     finally:
+        if info_d is not None:
+            info_d.close()
+            info_d.deleteLater()
+        win.close()
+        win.deleteLater()
+        QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.DeferredDelete)
+        app.processEvents()
         httpd.shutdown()
-
-win.close()
-win.deleteLater()
-QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.DeferredDelete)
-app.processEvents()
 assert callable(_lite_main) and callable(enable_crash_handler)
 assert _handle_setup_flags(["--setup-install", "--lang=fa"]) == 0
 print("LITE SMOKE & HTTP E2E TEST: ALL PASSED")

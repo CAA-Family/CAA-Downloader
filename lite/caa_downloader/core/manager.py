@@ -11,7 +11,7 @@ from typing import Dict, List, Optional, Tuple
 from PySide6 import QtCore
 
 from caa_downloader.core.models import DownloadTask, EngineType, TaskStatus
-from caa_downloader.core.rate_limiter import CompositeRateLimiter, TokenBucket
+from caa_downloader.core.rate_limiter import CompositeRateLimiter, HostConnectionLimiter, TokenBucket
 from caa_downloader.core.url_router import url_filename
 from caa_downloader.engines.base import BaseDownloadWorker
 from caa_downloader.engines.http_segmented import HttpSegmentedWorker, probe_url_head
@@ -44,7 +44,11 @@ class DownloadManager(QtCore.QObject):
         self._cancel_events: Dict[str, threading.Event] = {}
         self._task_rate_buckets: Dict[str, TokenBucket] = {}
         self.global_rate_bucket = TokenBucket(config.settings.global_rate_limit_kbps)
+        self.host_limiter = HostConnectionLimiter()
         self._last_db_save: Dict[str, float] = {}
+        self._manual_run_ids = set()
+        self._worker_started_at: Dict[str, float] = {}
+        self._worker_finished_at: Dict[str, float] = {}
         self.queue_running: bool = True
 
         self._load_persisted_tasks()
@@ -122,6 +126,7 @@ class DownloadManager(QtCore.QObject):
         custom_headers: Optional[Dict[str, str]] = None,
         max_connections: int = 0,
         paused: bool = False,
+        immediate: bool = False,
     ) -> str:
         s = self.config.settings
         norm_url = normalize_url(url).strip()
@@ -142,7 +147,13 @@ class DownloadManager(QtCore.QObject):
             total=max(0, int(total or 0)),
             added_time=time.time(),
         )
-        t.append_log("Task queued in Main Queue")
+        if immediate and not paused:
+            self._manual_run_ids.add(tid)
+            t.append_log("Task queued for immediate start")
+        elif not paused and not self.queue_running:
+            t.append_log("Waiting in stopped queue (click Start Queue or Resume to begin)")
+        else:
+            t.append_log("Task queued in Main Queue")
         self.tasks[tid] = t
         self._persist_task(t, force=True)
         self._wake_concurrency_timer()
@@ -162,6 +173,9 @@ class DownloadManager(QtCore.QObject):
                     except OSError:
                         pass
         self.tasks.pop(task_id, None)
+        self._manual_run_ids.discard(task_id)
+        self._worker_started_at.pop(task_id, None)
+        self._worker_finished_at.pop(task_id, None)
         self._last_db_save.pop(task_id, None)
         self._task_rate_buckets.pop(task_id, None)
         try:
@@ -171,6 +185,7 @@ class DownloadManager(QtCore.QObject):
         self.sig_task_removed.emit(task_id)
 
     def pause_task(self, task_id: str):
+        self._manual_run_ids.discard(task_id)
         if task_id in self._pause_events:
             self._pause_events[task_id].set()
         task = self.tasks.get(task_id)
@@ -183,11 +198,13 @@ class DownloadManager(QtCore.QObject):
             self._wake_concurrency_timer()
             self.sig_task_updated.emit(task_id)
 
-    def resume_task(self, task_id: str):
+    def resume_task(self, task_id: str, *, manual: bool = True):
         if task_id in self._pause_events:
             self._pause_events[task_id].clear()
         task = self.tasks.get(task_id)
-        if task and task.status in (TaskStatus.PAUSED, TaskStatus.ERROR, TaskStatus.CANCELED):
+        if task and task.status in (TaskStatus.PAUSED, TaskStatus.ERROR, TaskStatus.CANCELED, TaskStatus.QUEUED):
+            if manual:
+                self._manual_run_ids.add(task_id)
             task.status = TaskStatus.QUEUED
             task.error_message = ""
             task.notified = False
@@ -196,6 +213,7 @@ class DownloadManager(QtCore.QObject):
             self.sig_task_updated.emit(task_id)
 
     def cancel_task(self, task_id: str):
+        self._manual_run_ids.discard(task_id)
         if task_id in self._cancel_events:
             self._cancel_events[task_id].set()
         task = self.tasks.get(task_id)
@@ -256,6 +274,7 @@ class DownloadManager(QtCore.QObject):
             task.accept_ranges = probe.accept_ranges
         else:
             task.final_url = norm
+        self._manual_run_ids.add(task_id)
         task.url = norm
         task.etag = ""
         task.last_modified = ""
@@ -273,13 +292,14 @@ class DownloadManager(QtCore.QObject):
         if not any(t.status in (TaskStatus.QUEUED, TaskStatus.DOWNLOADING) for t in self.tasks.values()):
             for t in list(self.tasks.values()):
                 if t.status == TaskStatus.PAUSED:
-                    self.resume_task(t.id)
+                    self.resume_task(t.id, manual=False)
         self.sig_queue_state.emit(True)
         self._wake_concurrency_timer()
         self._tick()
 
     def stop_queue(self):
         self.queue_running = False
+        self._manual_run_ids.clear()
         for t in list(self.tasks.values()):
             if t.status == TaskStatus.DOWNLOADING:
                 self.pause_task(t.id)
@@ -328,21 +348,64 @@ class DownloadManager(QtCore.QObject):
             return {}
 
     def _tick(self):
-        for tid in [k for k, w in self._active_workers.items() if w.isFinished()]:
+        now_m = time.monotonic()
+        finished_ids = []
+        for k, w in list(self._active_workers.items()):
+            reported = bool(getattr(w, "_caa_reported_outcome", False))
+            p_ev = self._pause_events.get(k)
+            c_ev = self._cancel_events.get(k)
+            if w.isFinished():
+                if reported or (p_ev is not None and p_ev.is_set()) or (c_ev is not None and c_ev.is_set()):
+                    finished_ids.append(k)
+                else:
+                    first_fin = self._worker_finished_at.setdefault(k, now_m)
+                    if (now_m - first_fin) >= 1.5:
+                        finished_ids.append(k)
+            elif not w.isRunning() and (now_m - self._worker_started_at.get(k, now_m)) > 5.0:
+                finished_ids.append(k)
+        for tid in finished_ids:
             w = self._active_workers.pop(tid, None)
-            self._pause_events.pop(tid, None)
-            self._cancel_events.pop(tid, None)
+            p_ev = self._pause_events.pop(tid, None)
+            c_ev = self._cancel_events.pop(tid, None)
+            self._worker_started_at.pop(tid, None)
+            self._worker_finished_at.pop(tid, None)
             if w:
                 w.deleteLater()
+            tk = self.tasks.get(tid)
+            reported = bool(getattr(w, "_caa_reported_outcome", False)) if w is not None else True
+            if tk and not reported and tk.status == TaskStatus.DOWNLOADING:
+                if c_ev is not None and c_ev.is_set():
+                    tk.status = TaskStatus.CANCELED
+                elif p_ev is not None and p_ev.is_set():
+                    tk.status = TaskStatus.PAUSED
+                else:
+                    tk.status = TaskStatus.ERROR
+                    tk.error_message = tk.error_message or "Download worker terminated unexpectedly"
+                    tk.append_log(f"Error: {tk.error_message}")
+                tk.speed = 0.0
+                tk.eta = None
+                tk.active_connections = 0
+                self._manual_run_ids.discard(tid)
+                self._persist_task(tk, force=True)
+                self.sig_task_updated.emit(tid)
 
-        if self.queue_running:
-            limit = max(1, int(self.config.settings.concurrent_limit or 2))
-            if len(self._active_workers) < limit:
-                for task in list(self.tasks.values()):
-                    if task.status == TaskStatus.QUEUED and task.id not in self._active_workers:
-                        self._start_worker(task)
-                        if len(self._active_workers) >= limit:
-                            break
+        limit = max(1, int(self.config.settings.concurrent_limit or 2))
+        if self.queue_running and len(self._active_workers) < limit:
+            for task in list(self.tasks.values()):
+                if task.status == TaskStatus.QUEUED and task.id not in self._active_workers:
+                    self._start_worker(task)
+                    if len(self._active_workers) >= limit:
+                        break
+        elif self._manual_run_ids and len(self._active_workers) < limit:
+            for tid in list(self._manual_run_ids):
+                task = self.tasks.get(tid)
+                if not task or task.status in (TaskStatus.COMPLETED, TaskStatus.PAUSED, TaskStatus.CANCELED, TaskStatus.ERROR):
+                    self._manual_run_ids.discard(tid)
+                    continue
+                if task.status == TaskStatus.QUEUED and tid not in self._active_workers:
+                    self._start_worker(task)
+                    if len(self._active_workers) >= limit:
+                        break
 
         has_work = bool(self._active_workers) or any(
             t.status in (TaskStatus.QUEUED, TaskStatus.DOWNLOADING) for t in self.tasks.values()
@@ -351,42 +414,60 @@ class DownloadManager(QtCore.QObject):
         if self._concurrency_timer.isActive() and self._concurrency_timer.interval() != want_ms:
             self._concurrency_timer.setInterval(want_ms)
 
-    def _start_worker(self, task: DownloadTask):
+    def _start_worker(self, task: DownloadTask) -> bool:
         s = self.config.settings
         pause_ev = threading.Event()
         cancel_ev = threading.Event()
         self._pause_events[task.id] = pause_ev
         self._cancel_events[task.id] = cancel_ev
 
-        proxy, trust_env = self._resolve_proxy()
-        saved_segs = self.config.db.load_segments(task.id)
-        limiter = CompositeRateLimiter(self.global_rate_bucket, self._get_task_bucket(task))
-        conns = task.max_connections or s.max_connections
-        headers = self._parse_custom_headers(task.custom_headers_json)
+        try:
+            proxy, trust_env = self._resolve_proxy()
+            saved_segs = self.config.db.load_segments(task.id)
+            limiter = CompositeRateLimiter(self.global_rate_bucket, self._get_task_bucket(task))
+            conns = task.max_connections or s.max_connections
+            headers = self._parse_custom_headers(task.custom_headers_json)
 
-        worker = HttpSegmentedWorker(
-            task_id=task.id,
-            url=task.url,
-            download_dir=task.save_dir or s.download_dir,
-            pause_event=pause_ev,
-            cancel_event=cancel_ev,
-            proxy=proxy if proxy else None,
-            trust_env=trust_env,
-            user_agent=s.user_agent,
-            custom_headers=headers,
-            max_connections=conns,
-            per_host_limit=s.per_host_limit,
-            temp_dir=s.temp_dir,
-            conflict_policy=s.conflict_policy,
-            existing_temp_file=task.last_temp_file,
-            existing_segments=saved_segs,
-            expected_etag=task.etag,
-            expected_last_modified=task.last_modified,
-            rate_limiter=limiter,
-            allow_media_fallback=False,
-            on_segments_persist=self._persist_segments,
-        )
+            worker = HttpSegmentedWorker(
+                task_id=task.id,
+                url=task.url,
+                download_dir=task.save_dir or s.download_dir,
+                pause_event=pause_ev,
+                cancel_event=cancel_ev,
+                proxy=proxy if proxy else None,
+                trust_env=trust_env,
+                user_agent=s.user_agent,
+                custom_headers=headers,
+                max_connections=conns,
+                per_host_limit=s.per_host_limit,
+                temp_dir=s.temp_dir,
+                conflict_policy=s.conflict_policy,
+                existing_temp_file=task.last_temp_file,
+                existing_segments=saved_segs,
+                expected_etag=task.etag,
+                expected_last_modified=task.last_modified,
+                rate_limiter=limiter,
+                host_limiter=self.host_limiter,
+                allow_media_fallback=False,
+                on_segments_persist=self._persist_segments,
+            )
+        except Exception as exc:
+            self._pause_events.pop(task.id, None)
+            self._cancel_events.pop(task.id, None)
+            self._manual_run_ids.discard(task.id)
+            err_msg = f"{type(exc).__name__}: {exc}"[:300]
+            task.status = TaskStatus.ERROR
+            task.speed = 0.0
+            task.eta = None
+            task.active_connections = 0
+            task.error_message = err_msg
+            task.append_log(f"Worker startup failed: {err_msg}")
+            log.exception("Failed to start worker for %s", task.id[:8])
+            self._persist_task(task, force=True)
+            self.sig_task_updated.emit(task.id)
+            return False
         self._active_workers[task.id] = worker
+        self._worker_started_at[task.id] = time.monotonic()
 
         def on_progress(tid, d):
             tk = self.tasks.get(tid)
@@ -440,6 +521,8 @@ class DownloadManager(QtCore.QObject):
                 self.sig_task_updated.emit(tid)
 
         def on_done(tid, final_path):
+            worker._caa_reported_outcome = True
+            self._manual_run_ids.discard(tid)
             tk = self.tasks.get(tid)
             if not tk:
                 return
@@ -462,6 +545,8 @@ class DownloadManager(QtCore.QObject):
             ))
 
         def on_error(tid, msg):
+            worker._caa_reported_outcome = True
+            self._manual_run_ids.discard(tid)
             tk = self.tasks.get(tid)
             if not tk:
                 return
@@ -479,12 +564,26 @@ class DownloadManager(QtCore.QObject):
             self._persist_task(tk, force=True)
             self.sig_task_updated.emit(tid)
 
-        worker.sig_progress.connect(on_progress)
-        worker.sig_meta.connect(on_meta)
-        worker.sig_file.connect(on_file)
-        worker.sig_done.connect(on_done)
-        worker.sig_error.connect(on_error)
-        task.status = TaskStatus.DOWNLOADING
-        self._persist_task(task, force=True)
-        self.sig_task_updated.emit(task.id)
-        worker.start()
+        try:
+            worker.sig_progress.connect(on_progress)
+            worker.sig_meta.connect(on_meta)
+            worker.sig_file.connect(on_file)
+            worker.sig_done.connect(on_done)
+            worker.sig_error.connect(on_error)
+            task.status = TaskStatus.DOWNLOADING
+            self._persist_task(task, force=True)
+            self.sig_task_updated.emit(task.id)
+            worker.start()
+            return True
+        except Exception as exc:
+            self._active_workers.pop(task.id, None)
+            self._pause_events.pop(task.id, None)
+            self._cancel_events.pop(task.id, None)
+            self._worker_started_at.pop(task.id, None)
+            self._manual_run_ids.discard(task.id)
+            task.status = TaskStatus.ERROR
+            task.error_message = f"{type(exc).__name__}: {exc}"[:300]
+            task.append_log(f"Worker launch failed: {task.error_message}")
+            self._persist_task(task, force=True)
+            self.sig_task_updated.emit(task.id)
+            return False

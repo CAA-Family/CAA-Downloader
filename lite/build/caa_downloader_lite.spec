@@ -1,6 +1,7 @@
 # -*- mode: python ; coding: utf-8 -*-
 """Slim PyInstaller --onedir spec for CAA Downloader Lite (zero heavy media dependencies)."""
 
+import glob
 import os
 import shutil
 from PyInstaller.utils.hooks import collect_data_files, collect_submodules
@@ -35,7 +36,7 @@ HIDDEN_IMPORTS = sorted(set(
         "caa_downloader.i18n.fa",
         "caa_downloader.i18n.tr",
         "caa_downloader.i18n.az",
-        "httpx", "httpcore", "h11", "anyio", "socksio", "certifi", "idna", "sniffio",
+        "httpx", "httpcore", "h11", "h2", "hpack", "hyperframe", "anyio", "socksio", "certifi", "idna", "sniffio",
         "PySide6.QtCore", "PySide6.QtGui", "PySide6.QtWidgets", "PySide6.QtSvg", "PySide6.QtNetwork",
     ]
 ))
@@ -46,15 +47,41 @@ try:
 except Exception:
     pass
 
+BINARIES = []
+try:
+    import PySide6 as _PySide6
+    _pyside_dir = os.path.dirname(_PySide6.__file__)
+    for _rel_dir, _pattern in (
+        (".", "Qt6Svg*.dll"),
+        (os.path.join("plugins", "imageformats"), "qsvg*.*"),
+        (os.path.join("plugins", "iconengines"), "qsvgicon*.*"),
+    ):
+        _src_dir = os.path.join(_pyside_dir, _rel_dir)
+        for _hit in glob.glob(os.path.join(_src_dir, _pattern)):
+            if os.path.isfile(_hit):
+                _dst = os.path.join("PySide6", _rel_dir) if _rel_dir != "." else "PySide6"
+                BINARIES.append((_hit, _dst))
+except Exception:
+    pass
+
 a_gui = Analysis(
     [os.path.join(ROOT_DIR, "CAA Downloader Lite.py")],
     pathex=[ROOT_DIR],
-    binaries=[],
+    binaries=BINARIES,
     datas=DATAS,
     hiddenimports=HIDDEN_IMPORTS,
     excludes=EXCLUDES,
     noarchive=False,
 )
+_PRUNE_QT_BINARIES = frozenset({
+    "opengl32sw.dll", "qt6quick.dll", "qt6qml.dll", "qt6qmlmeta.dll",
+    "qt6qmlmodels.dll", "qt6qmlworkerscript.dll", "qt6pdf.dll", "qt6opengl.dll", "qt6openglwidgets.dll",
+})
+a_gui.binaries = [
+    entry for entry in a_gui.binaries
+    if os.path.basename(entry[0]).lower() not in _PRUNE_QT_BINARIES
+    and os.path.basename(entry[1]).lower() not in _PRUNE_QT_BINARIES
+]
 pyz_gui = PYZ(a_gui.pure)
 exe_gui = EXE(
     pyz_gui,
@@ -72,7 +99,12 @@ a_nh = Analysis(
     pathex=[ROOT_DIR],
     binaries=[],
     datas=[],
-    hiddenimports=["caa_downloader.constants", "caa_downloader.paths", "caa_downloader.integrations.native_host"],
+    hiddenimports=[
+        "caa_downloader.constants",
+        "caa_downloader.paths",
+        "caa_downloader.storage.secret_vault",
+        "caa_downloader.integrations.native_host",
+    ],
     excludes=EXCLUDES + ["PySide6", "httpx"],
     noarchive=False,
 )

@@ -57,6 +57,13 @@ class MainWindow(QtWidgets.QMainWindow):
         self._closing = False
         self._last_disk_probe_ts = 0.0
         self._disk_probe_busy = False
+        self._recent_rpc_ts: Dict[str, float] = {}
+        self._open_info_dialogs: Dict[str, DownloadInfoDialog] = {}
+        self._standalone_dialogs: Set[QtWidgets.QDialog] = set()
+        self._instance_server = None
+        self._update_worker = None
+        from caa_downloader.integrations.win_shell import WindowsTaskbarProgress
+        self._taskbar_progress = WindowsTaskbarProgress()
 
         self.setWindowTitle(f"{APP_NAME} v{APP_VERSION}")
         self.resize(1100, 700)
@@ -90,10 +97,10 @@ class MainWindow(QtWidgets.QMainWindow):
         self.activateWindow()
 
     def _quit_app(self):
-        self._closing = True
-        self.rpc_server.stop()
-        self.mgr.shutdown()
-        QtWidgets.QApplication.quit()
+        self.close()
+        app = QtWidgets.QApplication.instance()
+        if app is not None:
+            app.quit()
 
     def _build_ui(self):
         tr = self.tr.tr
@@ -290,26 +297,80 @@ class MainWindow(QtWidgets.QMainWindow):
             token=self.cfg.settings.rpc_token,
             parent=self,
             config_provider=lambda: {
-                "exception_domains": list(self.cfg.settings.browser_exception_domains or []),
+                "exceptions": list(self.cfg.settings.browser_exception_domains or []),
             },
+            status_provider=self._rpc_status_snapshot,
         )
         self.rpc_server.sig_download_request.connect(self._on_rpc_request)
+        self.rpc_server.sig_task_action.connect(self._on_rpc_task_action)
+        self.rpc_server.sig_batch_request.connect(self._on_rpc_batch_request)
         if self.cfg.settings.rpc_enabled:
             self.rpc_server.start(self.cfg.settings.rpc_port, self.cfg.settings.rpc_token)
 
-    def _on_rpc_request(self, req: dict):
-        url = str(req.get("url") or "").strip()
-        if not url or not looks_like_url(url):
+    def _rpc_status_snapshot(self):
+        tasks = list(self.mgr.tasks.values())
+        active = [t for t in tasks if t.status == TaskStatus.DOWNLOADING]
+        total_speed = sum(float(t.speed or 0.0) for t in active)
+        items = [
+            {
+                "id": t.id,
+                "title": (t.title or os.path.basename(t.filepath or t.last_temp_file) or t.url)[:120],
+                "status": t.status,
+                "progress_percent": round(float(t.progress_percent or 0.0), 1),
+                "speed": float(t.speed or 0.0),
+                "downloaded": int(t.downloaded or 0),
+                "total": int(t.total or 0),
+            }
+            for t in tasks[:15]
+        ]
+        return {"total_speed": total_speed, "active_count": len(active), "tasks": items}
+
+    def _on_rpc_task_action(self, tid: str, action: str):
+        if action == "pause":
+            self.mgr.pause_task(tid)
+        elif action == "resume":
+            self.mgr.resume_task(tid)
+
+    def _on_rpc_batch_request(self, req: dict):
+        items = list(req.get("items") or [])
+        if not items:
             return
         headers = {}
         for src, dst in (("referer", "Referer"), ("cookies", "Cookie"), ("user_agent", "User-Agent")):
             if req.get(src):
                 headers[dst] = str(req[src])
+        for it in items:
+            u = str(it.get("url") or "").strip()
+            if u and looks_like_url(u):
+                self.mgr.add_task(u, custom_headers=headers or None, title=str(it.get("filename") or ""), paused=True)
+
+    def _on_rpc_request(self, req: dict):
+        url = str(req.get("url") or "").strip()
+        if not url or not looks_like_url(url):
+            return
+        canon = normalize_url(url).strip().split("#", 1)[0]
+        now = time.monotonic()
+        if (now - self._recent_rpc_ts.get(canon, 0.0)) < 1.5:
+            return
+        self._recent_rpc_ts[canon] = now
+        if len(self._recent_rpc_ts) > 64:
+            self._recent_rpc_ts = {k: ts for k, ts in self._recent_rpc_ts.items() if (now - ts) < 10.0}
+        headers = {}
+        for src, dst in (("referer", "Referer"), ("cookies", "Cookie"), ("user_agent", "User-Agent")):
+            if req.get(src):
+                headers[dst] = str(req[src])
+        filename = str(req.get("filename") or "")
         if req.get("silent") or self.cfg.settings.rpc_silent_start:
-            self.mgr.add_task(url, custom_headers=headers or None, title=str(req.get("filename") or ""))
+            self.mgr.add_task(url, custom_headers=headers or None, title=filename, immediate=True)
         else:
-            self._restore_window()
-            self.open_add_dialog(url, referer=headers.get("Referer", ""), extra_headers=headers, filename=str(req.get("filename") or ""))
+            # Independent mini-window flow: never force hidden MainWindow to appear!
+            self.open_add_dialog(
+                url,
+                referer=headers.get("Referer", ""),
+                extra_headers=headers,
+                filename=filename,
+                standalone=not self.isVisible(),
+            )
 
     def _load_existing(self):
         for tid in list(self.mgr.tasks.keys()):
@@ -395,30 +456,87 @@ class MainWindow(QtWidgets.QMainWindow):
         for tid in list(self._selected_ids):
             self.mgr.remove_task(tid, delete_file=False)
 
-    def open_add_dialog(self, initial_url: str = "", *, referer: str = "", extra_headers=None, filename: str = ""):
+    def open_add_dialog(
+        self,
+        initial_url: str = "",
+        *,
+        referer: str = "",
+        extra_headers=None,
+        filename: str = "",
+        standalone: bool = False,
+    ):
         if not initial_url:
             clip = QtWidgets.QApplication.clipboard().text().strip()
             initial_url = clip if (clip and looks_like_url(clip) and "\n" not in clip) else ""
-        self.add_dlg.reset_for_open(initial_url, referer=referer, extra_headers=extra_headers, filename=filename)
-        if self.add_dlg.exec():
-            u = self.add_dlg.url()
-            if looks_like_url(u):
-                probed = self.add_dlg.probed_info()
-                rate = self.add_dlg.spin_rate.value()
-                self.mgr.add_task(
-                    u,
-                    rate_limit_kbps=rate if rate > 0 else None,
-                    save_dir=self.add_dlg.save_dir(),
-                    title=(filename or (probed.filename if probed else "")),
-                    total=(probed.total if probed else 0),
-                    custom_headers=self.add_dlg.custom_headers() or None,
-                    paused=not self.add_dlg.start_immediately,
-                )
+        dlg = AddUrlDialog(self.cfg, self.tr, None if standalone else self, mgr=self.mgr) if standalone else self.add_dlg
+        if standalone:
+            dlg.setWindowFlags(
+                QtCore.Qt.Window
+                | QtCore.Qt.WindowTitleHint
+                | QtCore.Qt.WindowSystemMenuHint
+                | QtCore.Qt.WindowMinimizeButtonHint
+                | QtCore.Qt.WindowCloseButtonHint
+            )
+            self._standalone_dialogs.add(dlg)
+        dlg.reset_for_open(initial_url, referer=referer, extra_headers=extra_headers, filename=filename)
+        try:
+            if dlg.exec():
+                u = dlg.url()
+                if looks_like_url(u):
+                    probed = dlg.probed_info()
+                    rate = dlg.spin_rate.value()
+                    tid = self.mgr.add_task(
+                        u,
+                        rate_limit_kbps=rate if rate > 0 else None,
+                        save_dir=dlg.save_dir(),
+                        title=(filename or (probed.filename if probed else "")),
+                        total=(probed.total if probed else 0),
+                        custom_headers=dlg.custom_headers() or None,
+                        paused=not dlg.start_immediately,
+                        immediate=bool(dlg.start_immediately),
+                    )
+                    if dlg.start_immediately and tid:
+                        self.open_task_info(tid, standalone=standalone or not self.isVisible())
+        finally:
+            if standalone:
+                self._standalone_dialogs.discard(dlg)
+                dlg.deleteLater()
 
-    def open_task_info(self, tid: str):
-        dlg = DownloadInfoDialog(self.mgr, tid, self.tr, self)
+    def open_task_info(self, tid: str, *, standalone: Optional[bool] = None):
+        existing = self._open_info_dialogs.get(tid)
+        if existing is not None:
+            try:
+                if existing.isVisible():
+                    existing.raise_()
+                    existing.activateWindow()
+                    return
+            except RuntimeError:
+                pass
+            self._open_info_dialogs.pop(tid, None)
+        use_standalone = (not self.isVisible()) if standalone is None else bool(standalone)
+        dlg = DownloadInfoDialog(self.mgr, tid, self.tr, None if use_standalone else self)
+        if use_standalone:
+            dlg.setWindowFlags(
+                QtCore.Qt.Window
+                | QtCore.Qt.WindowTitleHint
+                | QtCore.Qt.WindowSystemMenuHint
+                | QtCore.Qt.WindowMinimizeButtonHint
+                | QtCore.Qt.WindowCloseButtonHint
+            )
         dlg.setAttribute(QtCore.Qt.WA_DeleteOnClose, True)
+        self._open_info_dialogs[tid] = dlg
+        self._standalone_dialogs.add(dlg)
+
+        def _cleanup(_r=None, k=tid, d=dlg):
+            if self._open_info_dialogs.get(k) is d:
+                self._open_info_dialogs.pop(k, None)
+            self._standalone_dialogs.discard(d)
+
+        dlg.finished.connect(_cleanup)
+        dlg.destroyed.connect(_cleanup)
         dlg.show()
+        dlg.raise_()
+        dlg.activateWindow()
 
     def open_settings(self):
         prev_lang = self.cfg.settings.language
@@ -489,6 +607,11 @@ class MainWindow(QtWidgets.QMainWindow):
         self.lbl_active.setText(f"{self.tr.tr('Active')}: {len(active)}")
         self.spark.push(total)
         self._schedule_disk_probe(len(active))
+        try:
+            hwnd = int(self.winId()) if self.isVisible() else 0
+            self._taskbar_progress.update_from_tasks(hwnd, self.mgr.tasks.values())
+        except Exception:
+            pass
         want_ms = 1000 if (active or not self.spark.is_idle_flat()) else 5000
         if self._status_timer.interval() != want_ms:
             self._status_timer.setInterval(want_ms)
@@ -521,6 +644,21 @@ class MainWindow(QtWidgets.QMainWindow):
         if self._last_status.get(tid) != task.status:
             self._last_status[tid] = task.status
             self._refresh_views()
+            if not task.notified and task.status == TaskStatus.COMPLETED:
+                task.notified = True
+                if self.cfg.settings.notify:
+                    from caa_downloader.integrations.win_shell import show_native_toast
+                    name = os.path.basename(task.filepath or task.last_temp_file) or task.url
+                    show_native_toast(
+                        self.tr.tr("Download finished"),
+                        name,
+                        filepath=task.filepath or "",
+                        open_file_label=self.tr.tr("Open File"),
+                        show_folder_label=self.tr.tr("Show in Folder"),
+                        on_fallback=lambda: self.tray.showMessage(
+                            self.tr.tr("Download finished"), name, QtWidgets.QSystemTrayIcon.Information, 3000
+                        ),
+                    )
 
     def on_task_removed(self, tid: str):
         tw = self._task_widgets.pop(tid, None)
@@ -557,6 +695,38 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def closeEvent(self, e):
         self._closing = True
+        try:
+            self._status_timer.stop()
+        except Exception:
+            pass
+        for d in list(self._standalone_dialogs):
+            try:
+                d.close()
+            except Exception:
+                pass
+        self._standalone_dialogs.clear()
+        self._open_info_dialogs.clear()
+        _had_inst = self._instance_server is not None
+        try:
+            if getattr(self, "_tray", None) is not None:
+                self._tray.hide()
+        except Exception:
+            pass
+        try:
+            if self._instance_server is not None:
+                self._instance_server.close()
+                self._instance_server = None
+        except Exception:
+            pass
+        try:
+            self._taskbar_progress.clear(int(self.winId()))
+            self._taskbar_progress.release()
+        except Exception:
+            pass
         self.rpc_server.stop()
         self.mgr.shutdown()
         super().closeEvent(e)
+        if _had_inst:
+            app = QtWidgets.QApplication.instance()
+            if app is not None:
+                app.quit()

@@ -3,7 +3,7 @@
 
 APP_NAME = "CAA Downloader Lite"
 APP_ORG = "CAA"
-APP_VERSION = "2.2.0"
+APP_VERSION = "2.3.0"
 
 APP_GITHUB_URL = "https://github.com/CAA-Family/CAA-Downloader"
 APP_FULL_URL = "https://github.com/CAA-Family/CAA-Downloader/releases"
