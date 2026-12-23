@@ -7,7 +7,7 @@
 **A fast, modern multi-connection download manager — available as an Open-Source Lite Edition (MIT) and a feature-packed Native-Protected Full Edition (Free).**
 
 [![Platform](https://img.shields.io/badge/Windows-Available%20(v2.6.0)-0D9488?style=for-the-badge)](https://github.com/CAA-Family/CAA-Downloader/releases/tag/v2.6.0)
-[![Linux & macOS](https://img.shields.io/badge/Linux%20%26%20macOS-Coming%20Soon-64748B?style=for-the-badge)](https://github.com/CAA-Family/CAA-Downloader/releases)
+[![Linux & macOS](https://img.shields.io/badge/Linux%20%26%20macOS-Available%20(v2.6.0)-0D9488?style=for-the-badge)](https://github.com/CAA-Family/CAA-Downloader/releases/tag/v2.6.0)
 [![Lite License](https://img.shields.io/badge/Lite%20Edition-Open%20Source%20(MIT)-10B981?style=for-the-badge)](lite/)
 [![Full Edition](https://img.shields.io/badge/Full%20Edition-Native%20Protected%20(Free)-6366F1?style=for-the-badge)](https://github.com/CAA-Family/CAA-Downloader/releases/latest)
 [![Telegram](https://img.shields.io/badge/Telegram-@CAA__Family-26A5E4?style=for-the-badge&logo=telegram&logoColor=white)](https://t.me/CAA_Family)
@@ -33,7 +33,7 @@
 ## 📦 Two Editions — One Repository
 
 > - **CAA Downloader Lite (Open Source — MIT License):** Full source code is published openly in [`lite/`](lite/), including the multi-connection HTTP/2 engine, SQLite WAL storage, Windows 11 Taskbar/Toast shell, 2 modern themes, and the **100% open-source Browser Extension & Native Messaging Host**.
-> - **CAA Downloader Full (Native-Protected Closed Source — Free Binary Release):** Distributed on [Releases](https://github.com/CAA-Family/CAA-Downloader/releases) as `CAA_Downloader_v2.6.0_Windows_Setup.exe` and `CAA_Downloader_v2.6.0_Windows_Portable.zip` (**Linux & macOS native packages coming soon**).
+> - **CAA Downloader Full (Native-Protected Closed Source — Free Binary Release):** Distributed on [Releases](https://github.com/CAA-Family/CAA-Downloader/releases) as `CAA_Downloader_v2.6.0_Windows_Setup.exe` and `CAA_Downloader_v2.6.0_Windows_Portable.zip`, plus Linux and macOS packages.
 
 | Feature | CAA Downloader Lite *(Open Source · MIT)* | CAA Downloader Full *(Native Protected · Free)* |
 | :--- | :---: | :---: |
@@ -69,9 +69,15 @@ Download from **[GitHub Releases (`v2.6.0`)](https://github.com/CAA-Family/CAA-D
   Get-FileHash .\CAA_Downloader_v2.6.0_Windows_Setup.exe -Algorithm SHA256
   ```
 
-### Linux (x64) & macOS (Apple Silicon) — *Coming Soon*
-- Native protected packages (`Linux_x64.tar.gz` and `macOS_arm64.dmg`) are prepared and will be added to a later release.
-- Meanwhile, you can run the open-source **Lite Edition** directly from source on **Windows, Linux, or macOS**:
+### Linux (x64) & macOS (Apple Silicon) — Available Now (`v2.6.0`)
+- **Linux, one file:** `CAA_Downloader_v2.6.0_Linux_x64.AppImage` (`95.4 MB`) — `chmod +x` it and run it.
+- **Linux, archive:** `CAA_Downloader_v2.6.0_Linux_x64.tar.gz` (`102.5 MB`) — extract, run `./"CAA Downloader"`; `./install-desktop.sh` adds a menu entry. Built on a current Ubuntu; old distributions may not run it.
+- **macOS 12+ (Apple Silicon):** `CAA_Downloader_v2.6.0_macOS_arm64.dmg` (`66.0 MB`) — drag the app into **Applications**. It is not notarized by Apple, so run this once before the first start:
+```bash
+xattr -cr "/Applications/CAA Downloader.app"
+```
+- For media merging install FFmpeg (`sudo apt install ffmpeg` or `brew install ffmpeg`).
+- The open-source **Lite Edition** runs from source on **Windows, Linux, or macOS**:
 
 ```bash
 git clone https://github.com/CAA-Family/CAA-Downloader.git

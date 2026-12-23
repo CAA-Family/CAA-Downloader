@@ -7,7 +7,7 @@
 **دانلودمنیجر مدرن، سریع و چنداتصالی — در دو نسخهٔ اوپن‌سورس لایت (MIT) و نسخهٔ کامل محافظت‌شده (رایگان).**
 
 [![Platform](https://img.shields.io/badge/Windows-Available%20(v2.6.0)-0D9488?style=for-the-badge)](https://github.com/CAA-Family/CAA-Downloader/releases/tag/v2.6.0)
-[![Linux & macOS](https://img.shields.io/badge/Linux%20%26%20macOS-Coming%20Soon-64748B?style=for-the-badge)](https://github.com/CAA-Family/CAA-Downloader/releases)
+[![Linux & macOS](https://img.shields.io/badge/Linux%20%26%20macOS-Available%20(v2.6.0)-0D9488?style=for-the-badge)](https://github.com/CAA-Family/CAA-Downloader/releases/tag/v2.6.0)
 [![Lite License](https://img.shields.io/badge/Lite%20Edition-Open%20Source%20(MIT)-10B981?style=for-the-badge)](lite/)
 [![Full Edition](https://img.shields.io/badge/Full%20Edition-Native%20Protected%20(Free)-6366F1?style=for-the-badge)](https://github.com/CAA-Family/CAA-Downloader/releases/latest)
 [![Telegram](https://img.shields.io/badge/Telegram-@CAA__Family-26A5E4?style=for-the-badge&logo=telegram&logoColor=white)](https://t.me/CAA_Family)
@@ -35,7 +35,7 @@
 ## 📦 دو نسخه در یک مخزن (اوپن‌سورس و کلوزسورس)
 
 > - **نسخهٔ لایت — CAA Downloader Lite (اوپن‌سورس با مجوز MIT):** کل سورس‌کد در پوشهٔ [`lite/`](lite/) همین مخزن منتشر شده و شامل موتور چنداتصالی HTTP/2، دیتابیس SQLite، نوار پیشرفت Taskbar، ۲ تم مدرن و **افزونهٔ مرورگر ۱۰۰٪ اوپن‌سورس** است.
-> - **نسخهٔ کامل — CAA Downloader Full (باینری محافظت‌شده — رایگان):** در صفحهٔ [Releases](https://github.com/CAA-Family/CAA-Downloader/releases) به‌صورت نصاب (`CAA_Downloader_v2.6.0_Windows_Setup.exe`) و نسخهٔ پرتابل (`CAA_Downloader_v2.6.0_Windows_Portable.zip`) عرضه می‌شود (**نسخه‌های بومی لینوکس و مک به‌زودی اضافه می‌شوند**).
+> - **نسخهٔ کامل — CAA Downloader Full (باینری محافظت‌شده — رایگان):** در صفحهٔ [Releases](https://github.com/CAA-Family/CAA-Downloader/releases) به‌صورت نصاب (`CAA_Downloader_v2.6.0_Windows_Setup.exe`) و نسخهٔ پرتابل (`CAA_Downloader_v2.6.0_Windows_Portable.zip`) عرضه می‌شود و بسته‌های لینوکس و مک هم همان‌جا هستند.
 
 | قابلیت | نسخهٔ لایت *(Open Source · MIT)* | نسخهٔ کامل *(محافظت‌شده · رایگان)* |
 | :--- | :---: | :---: |
@@ -70,9 +70,15 @@
   Get-FileHash .\CAA_Downloader_v2.6.0_Windows_Setup.exe -Algorithm SHA256
   ```
 
-### لینوکس (`x64`) و مک (`Apple Silicon`) — *به‌زودی (Coming Soon)*
-- بسته‌های بومی محافظت‌شدهٔ لینوکس (`.tar.gz`) و مک (`.dmg`) آماده شده‌اند و در یک ریلیز بعدی اضافه می‌شوند.
-- تا آن زمان می‌توانید نسخهٔ اوپن‌سورس **لایت (`lite/`)** را مستقیم از سورس روی ویندوز، لینوکس و مک اجرا کنید:
+### لینوکس (`x64`) و مک (`Apple Silicon`) — آمادهٔ دانلود (`v2.6.0`)
+- **لینوکس، تک‌فایل:** `CAA_Downloader_v2.6.0_Linux_x64.AppImage` (`95.4 MB`) — با `chmod +x` قابل اجرا کنید و اجرا کنید.
+- **لینوکس، آرشیو:** `CAA_Downloader_v2.6.0_Linux_x64.tar.gz` (`102.5 MB`) — استخراج و اجرای `./"CAA Downloader"`؛ اسکریپت `./install-desktop.sh` میانبر منو می‌سازد. روی اوبونتوی جدید ساخته شده و ممکن است روی توزیع‌های قدیمی اجرا نشود.
+- **مک ۱۲ به بالا (Apple Silicon):** `CAA_Downloader_v2.6.0_macOS_arm64.dmg` (`66.0 MB`) — برنامه را به **Applications** بکشید. برنامه تأیید اپل (notarization) ندارد، پس قبل از اولین اجرا یک بار این دستور را بزنید:
+```bash
+xattr -cr "/Applications/CAA Downloader.app"
+```
+- برای ادغام ویدیو و صدا FFmpeg را نصب کنید (`sudo apt install ffmpeg` یا `brew install ffmpeg`).
+- نسخهٔ اوپن‌سورس **لایت (`lite/`)** را می‌توانید مستقیم از سورس روی ویندوز، لینوکس و مک اجرا کنید:
 
 ```bash
 git clone https://github.com/CAA-Family/CAA-Downloader.git

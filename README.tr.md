@@ -7,7 +7,7 @@
 **Hızlı, modern ve çoklu bağlantılı indirme yöneticisi — Açık Kaynak Lite Sürümü (MIT) ve gelişmiş Yerel Korumalı Tam Sürüm (Ücretsiz).**
 
 [![Platform](https://img.shields.io/badge/Windows-Available%20(v2.6.0)-0D9488?style=for-the-badge)](https://github.com/CAA-Family/CAA-Downloader/releases/tag/v2.6.0)
-[![Linux & macOS](https://img.shields.io/badge/Linux%20%26%20macOS-Coming%20Soon-64748B?style=for-the-badge)](https://github.com/CAA-Family/CAA-Downloader/releases)
+[![Linux & macOS](https://img.shields.io/badge/Linux%20%26%20macOS-Available%20(v2.6.0)-0D9488?style=for-the-badge)](https://github.com/CAA-Family/CAA-Downloader/releases/tag/v2.6.0)
 [![Lite License](https://img.shields.io/badge/Lite%20Edition-Open%20Source%20(MIT)-10B981?style=for-the-badge)](lite/)
 [![Full Edition](https://img.shields.io/badge/Full%20Edition-Native%20Protected%20(Free)-6366F1?style=for-the-badge)](https://github.com/CAA-Family/CAA-Downloader/releases/latest)
 [![Telegram](https://img.shields.io/badge/Telegram-@CAA__Family-26A5E4?style=for-the-badge&logo=telegram&logoColor=white)](https://t.me/CAA_Family)
@@ -58,9 +58,16 @@
 - **Lite kurulumu:** `CAA_Downloader_Lite_Setup.exe` (`30.6 MB`) — açık kaynak sürüm.
 - **Tarayıcı Eklentisi:** `CAA_Browser_Extension_v2.6.0_manual.zip` (Firefox: `CAA_Browser_Extension_v2.6.0_firefox.zip`) + bütünlük doğrulaması için `SHA256SUMS.txt`
 
-### Linux (x64) & macOS (Apple Silicon) — *Çok Yakında (Coming Soon)*
-- Yerel Linux (`.tar.gz`) ve macOS (`.dmg`) paketleri sonraki bir sürüme eklenecektir.
-- Açık kaynak **Lite Sürümünü** şimdi kaynaktan çalıştırabilirsiniz:
+### Linux (x64) & macOS (Apple Silicon) — Hazır (`v2.6.0`)
+- **Linux, tek dosya:** `CAA_Downloader_v2.6.0_Linux_x64.AppImage` (`95.4 MB`) — `chmod +x` ile çalıştırılabilir yapın ve açın.
+- **Linux, arşiv:** `CAA_Downloader_v2.6.0_Linux_x64.tar.gz` (`102.5 MB`) — çıkarın ve `./"CAA Downloader"` çalıştırın. Güncel Ubuntu üzerinde derlendi; eski dağıtımlarda çalışmayabilir.
+- **macOS 12+ (Apple Silicon):** `CAA_Downloader_v2.6.0_macOS_arm64.dmg` (`66.0 MB`) — uygulamayı **Applications** klasörüne sürükleyin. Apple onayı (notarization) yoktur; ilk açılıştan önce bir kez çalıştırın:
+```bash
+xattr -cr "/Applications/CAA Downloader.app"
+```
+- Medya birleştirme için FFmpeg kurun (`sudo apt install ffmpeg` veya `brew install ffmpeg`).
+- Açık kaynak **Lite Sürümünü** kaynaktan çalıştırabilirsiniz:
+
 ```bash
 git clone https://github.com/CAA-Family/CAA-Downloader.git
 cd CAA-Downloader/lite
