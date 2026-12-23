@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """Direct HTTP/HTTPS URL classification helpers for CAA Downloader Lite."""
 
+from functools import lru_cache
 import os
 from typing import Optional
 from urllib.parse import unquote, urlparse
@@ -60,6 +61,7 @@ def category_from_mime(mime_type: str) -> Optional[str]:
     return None
 
 
+@lru_cache(maxsize=8192)
 def classify_file_category(path: str = "", title: str = "", url: str = "", mime: str = "", engine: str = "") -> str:
     for candidate in (path, title, url):
         ext = _clean_ext(candidate)

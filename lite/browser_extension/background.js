@@ -2,6 +2,8 @@
 const api = globalThis.browser || globalThis.chrome;
 const IS_BROWSER_PROMISE_API = Boolean(globalThis.browser && globalThis.browser.runtime);
 const NATIVE_HOST = "com.caa.downloader";
+// Filled in by build/package_extension.py for the browser stores, whose rules forbid these sites
+const STORE_BLOCKED_HOSTS = [];
 
 const DEFAULT_CONFIG = {
   enabled: true,
@@ -9,6 +11,10 @@ const DEFAULT_CONFIG = {
   token: "",
   minSizeMB: 1,
   exceptions: [],
+  bypassKey: "Alt",       // held while clicking: the browser downloads
+  forceKey: "Control",    // held while clicking: CAA downloads, whatever the filters say
+  pausedUntil: 0,         // ms timestamp; -1 = until the user turns it on again
+  pausedSites: [],        // hosts where the user switched the extension off
   extensions: [
     "zip", "rar", "7z", "tar", "gz", "xz", "bz2",
     "exe", "msi", "iso", "img", "apk", "dmg", "deb", "rpm", "bin",
@@ -29,6 +35,8 @@ const handledDownloadIds = new Set();
 const inFlightDispatches = new Map(); // canonUrl -> Promise<result>
 const recentDispatches = new Map(); // canonUrl -> timestamp (ms)
 const DEDUPE_TTL_MS = 1500;
+const MAX_COOKIE_HEADER = 16000;      // longer headers would be cut by the app
+const MAX_BATCH_COOKIES = 96 * 1024;  // keeps a 500-link batch below the app's request size limit
 
 const MEDIA_URL_RE = /\.(m3u8|mpd|mp4|webm|m4v)(\?|#|$)/i;
 const MEDIA_MIME_RE = /(application\/vnd\.apple\.mpegurl|application\/x-mpegurl|application\/dash\+xml|^video\/)/i;
@@ -211,6 +219,13 @@ function isUrlExcluded(url, exceptions) {
   return false;
 }
 
+// "Pause for one hour / until I turn it on" and "off on this site" from the popup
+function isInterceptionPaused(cfg, pageUrl, now = Date.now()) {
+  const until = Number(cfg.pausedUntil || 0);
+  return until === -1 || until > now || isUrlExcluded(pageUrl, cfg.pausedSites);
+}
+
+
 async function getCookieHeader(url) {
   try {
     if (!api.cookies || typeof api.cookies.getAll !== "function") return "";
@@ -267,9 +282,18 @@ function sendNative(msg) {
   });
 }
 
+function extensionVersion() {
+  try {
+    return String(api.runtime.getManifest().version || "");
+  } catch (_e) {
+    return "";
+  }
+}
+
 async function pingCAA(cfg) {
   // 1) Try Zero-Config Native Messaging Host first
-  const nativeResp = await sendNative({ action: "ping" });
+  const extVersion = extensionVersion();
+  const nativeResp = await sendNative({ action: "ping", ext_version: extVersion });
   if (nativeResp && nativeResp.ok) {
     if (Array.isArray(nativeResp.exceptions)) {
       storageSet(api.storage && api.storage.local, { exceptions: nativeResp.exceptions });
@@ -300,6 +324,7 @@ async function pingCAA(cfg) {
   const port = Number(cfg.port) || 16890;
   const headers = {};
   if (cfg.token) headers["X-CAA-Token"] = cfg.token;
+  if (extVersion) headers["X-CAA-Client"] = `ext/${extVersion}`;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 1500);
   try {
@@ -377,6 +402,9 @@ async function _dispatchToCAA({ url, filename = "", referer = "", silent = false
 }
 
 async function sendToCAA(opts) {
+  if (STORE_BLOCKED_HOSTS.length && opts && isUrlExcluded(opts.url, STORE_BLOCKED_HOSTS)) {
+    return { ok: false, error: "not_available_in_store_version" };
+  }
   const canon = canonicalizeUrl(opts && opts.url);
   const now = Date.now();
   pruneRecentDispatches(now);
@@ -409,15 +437,40 @@ function isCustomAppProtocol(url) {
   return !/^https?:\/\//i.test(String(url || "").trim());
 }
 
+// Every link gets the cookies of its own URL, never those of the page or of another site.
+// Equal headers are stored once in cookieSets; items refer to them by index.
+async function attachOwnCookies(items) {
+  const headers = await Promise.all(
+    items.map((it) => (/^https?:/i.test(it.url || "") ? getCookieHeader(it.url) : ""))
+  );
+  const cookieSets = [];
+  const indexOf = new Map();
+  let total = 0;
+  const out = items.map((it, i) => {
+    const h = headers[i];
+    if (!h || h.length > MAX_COOKIE_HEADER) return it;
+    if (!indexOf.has(h)) {
+      if (total + h.length > MAX_BATCH_COOKIES) return it;
+      total += h.length;
+      indexOf.set(h, cookieSets.push(h) - 1);
+    }
+    return Object.assign({}, it, { cookie_set: indexOf.get(h) });
+  });
+  return { items: out, cookieSets };
+}
+
 async function sendBatchToCAA({ items, referer = "" }) {
+  if (STORE_BLOCKED_HOSTS.length) {
+    items = (items || []).filter((it) => it && !isUrlExcluded(it.url, STORE_BLOCKED_HOSTS));
+  }
   if (!Array.isArray(items) || items.length === 0) return { ok: false, error: "No links found" };
   const cfg = await getConfig();
-  const cookieUrl = referer || (items[0] && items[0].url) || "";
-  const cookies = cookieUrl.startsWith("http") ? await getCookieHeader(cookieUrl) : "";
+  const own = await attachOwnCookies(items.slice(0, 500));
   const payload = {
-    items: items.slice(0, 500),
+    items: own.items,
+    cookie_sets: own.cookieSets,
     referer: referer || "",
-    cookies,
+    cookies: "",
     user_agent: navigator.userAgent || ""
   };
 
@@ -576,6 +629,7 @@ async function interceptDownloadItem(item, explicitFilename = "") {
 
   const cfg = await getConfig();
   if (!cfg.enabled && !ctrlForce) return false;
+  if (!ctrlForce && isInterceptionPaused(cfg, item.referrer || item.url)) return false;
 
   const targetUrl = item.finalUrl || item.url;
   // Check cached Exception List first (Ctrl force-key overrides extension/size filter & exceptions)
@@ -603,7 +657,7 @@ async function interceptDownloadItem(item, explicitFilename = "") {
     if (paused) await downloadsCall("resume", item.id);
     return false;
   }
-  if (Array.isArray(status.exceptions)) {
+  if (!ctrlForce && Array.isArray(status.exceptions)) {
     if (isUrlExcluded(targetUrl, status.exceptions) || isUrlExcluded(item.referrer || "", status.exceptions)) {
       if (paused) await downloadsCall("resume", item.id);
       return false;
@@ -678,6 +732,7 @@ async function getTabStreams(tabId) {
 
 function recordStream(tabId, url, kind) {
   if (tabId < 0 || !url || !/^https?:\/\//i.test(url)) return;
+  if (STORE_BLOCKED_HOSTS.length && isUrlExcluded(url, STORE_BLOCKED_HOSTS)) return;
   if (!tabStreams.has(tabId)) tabStreams.set(tabId, new Map());
   const map = tabStreams.get(tabId);
   if (map.size >= 25 && !map.has(url)) return;

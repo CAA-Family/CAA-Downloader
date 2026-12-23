@@ -142,6 +142,8 @@ def get_proxy_from_browser() -> Optional[str]:
 _SENSITIVE_QUERY_KEYS = frozenset({
     "x", "token", "access_token", "auth", "sig", "signature", "key", "secret",
     "password", "pass", "pwd", "jwt", "session", "sid", "cookie",
+    "x-amz-signature", "x-amz-security-token", "x-amz-credential", "x-goog-signature", "x-goog-credential",
+    "hdnts", "hdnea", "policy",
 })
 
 
@@ -222,9 +224,25 @@ def parse_content_disposition(header_val: str) -> Optional[str]:
     return None
 
 
+def fit_filename(filename: str, *directories: str) -> str:
+    """Shorten the name so that the file, its .part file and a " (n)" fit the limits of the system in these folders."""
+    stem, ext = os.path.splitext(filename)
+    if len(ext) > 24:
+        stem, ext = filename, ""
+    spare = 14  # " (999)" + ".part" and a little more
+    if sys.platform == "win32":
+        longest = max((len(os.path.abspath(d)) for d in directories if d), default=0)
+        room = max(12, 258 - longest - len(ext) - spare)
+        stem = stem[:room]
+    else:
+        room = max(12, 255 - len(ext.encode("utf-8")) - spare)
+        stem = stem.encode("utf-8")[:room].decode("utf-8", "ignore")
+    return (stem.rstrip(" .") or "download") + ext
+
+
 def unique_filepath(directory: str, filename: str, extra_dirs: Optional[Iterable[str]] = None) -> str:
     """Return a non-colliding path inside directory (also checking .part files), appending ' (1)', ' (2)', ..."""
-    filename = sanitize_filename(filename)
+    filename = fit_filename(sanitize_filename(filename), directory, *(extra_dirs or ()))
     base, ext = os.path.splitext(filename)
     check_dirs = [d for d in (extra_dirs or ()) if d]
 

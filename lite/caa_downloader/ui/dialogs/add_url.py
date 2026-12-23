@@ -6,9 +6,11 @@ from typing import Dict, Optional
 
 from PySide6 import QtCore, QtWidgets
 
+from caa_downloader.core.reliability import remember_recent_dir
 from caa_downloader.engines.http_segmented import ProbeResult, probe_url_head
 from caa_downloader.i18n import Translations
 from caa_downloader.storage.config import ConfigManager
+from caa_downloader.ui.dialogs.task_tools import ConnectionsSpin, recent_folders_button
 from caa_downloader.ui.theme import apply_card_shadow
 from caa_downloader.utils import format_bytes, looks_like_url, normalize_url
 
@@ -101,6 +103,8 @@ class AddUrlDialog(QtWidgets.QDialog):
         dir_row.addWidget(lbl_dir)
         dir_row.addWidget(self.le_save_dir, 1)
         dir_row.addWidget(btn_dir)
+        self.btn_recent = recent_folders_button(cfg.settings, tr, self.le_save_dir.setText)
+        dir_row.addWidget(self.btn_recent)
         ov.addLayout(dir_row)
 
         row2 = QtWidgets.QHBoxLayout()
@@ -120,6 +124,11 @@ class AddUrlDialog(QtWidgets.QDialog):
         self.le_referer.setPlaceholderText("https://...")
         row2.addWidget(lbl_rate)
         row2.addWidget(self.spin_rate)
+        lbl_conns = QtWidgets.QLabel(tr.tr("Connections") + ":")
+        lbl_conns.setObjectName("MetaLabel")
+        self.spin_connections = ConnectionsSpin(tr)
+        row2.addWidget(lbl_conns)
+        row2.addWidget(self.spin_connections)
         row2.addSpacing(8)
         row2.addWidget(lbl_ref)
         row2.addWidget(self.le_referer, 1)
@@ -158,6 +167,8 @@ class AddUrlDialog(QtWidgets.QDialog):
         self._preset_headers = dict(extra_headers or {})
         self._preset_filename = (filename or "").strip()
         self.probe_card.setVisible(False)
+        self.spin_connections.setValue(0)
+        self.btn_recent.setVisible(bool(self.cfg.settings.recent_dirs))
         self.le_save_dir.setText(self.cfg.settings.download_dir)
         self.le_referer.setText((referer or self._preset_headers.get("Referer") or "").strip())
         self.le_url.setText(initial_url.strip())
@@ -180,7 +191,7 @@ class AddUrlDialog(QtWidgets.QDialog):
         self.lbl_probe_title.setText(self.tr.tr("Checking link info..."))
         self.lbl_probe_meta.setText(u)
         self.probe_card.setVisible(True)
-        proxy, trust_env = self.mgr._resolve_proxy() if self.mgr is not None else (None, True)
+        proxy, trust_env = self.mgr._resolve_proxy(u) if self.mgr is not None else (None, True)
         w = _ProbeWorker(u, proxy if proxy else None, trust_env, self.cfg.settings.user_agent, self.custom_headers())
         _ACTIVE_PROBES.add(w)
         w.sig_probed.connect(self._on_probe_done, QtCore.Qt.QueuedConnection)
@@ -209,6 +220,8 @@ class AddUrlDialog(QtWidgets.QDialog):
     def _accept_start(self):
         self._debounce.stop()
         self.start_immediately = True
+        remember_recent_dir(self.cfg.settings, self.save_dir())
+        self.cfg.save()
         self.accept()
 
     def _accept_later(self):

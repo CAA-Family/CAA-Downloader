@@ -56,6 +56,15 @@ class FileTypeIcon(QtWidgets.QWidget):
         p.drawEllipse(QtCore.QPointF(35.5 * scale, 35.5 * scale), 4.3 * scale, 4.3 * scale)
 
 
+_reduce_motion = False
+
+
+def set_reduce_motion(on: bool) -> None:
+    """Progress bars created or updated from now on do not animate."""
+    global _reduce_motion
+    _reduce_motion = bool(on)
+
+
 class SlimProgress(QtWidgets.QWidget):
     """Flat, thin, rounded progress bar. Active bars get a soft moving shimmer inside."""
 
@@ -87,6 +96,7 @@ class SlimProgress(QtWidgets.QWidget):
             self.update()
 
     def set_shimmer(self, on: bool):
+        on = bool(on) and not _reduce_motion
         if on == self._shimmer:
             return
         self._shimmer = on

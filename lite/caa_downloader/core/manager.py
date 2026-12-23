@@ -11,7 +11,9 @@ from typing import Dict, List, Optional, Tuple
 from PySide6 import QtCore
 
 from caa_downloader.core.models import DownloadTask, EngineType, TaskStatus
+from caa_downloader.core.net_rules import proxy_decision_pending, proxy_rule_for_url
 from caa_downloader.core.rate_limiter import CompositeRateLimiter, HostConnectionLimiter, TokenBucket
+from caa_downloader.core.reliability import ReliabilityMixin
 from caa_downloader.core.url_router import url_filename
 from caa_downloader.engines.base import BaseDownloadWorker
 from caa_downloader.engines.http_segmented import HttpSegmentedWorker, probe_url_head
@@ -27,11 +29,13 @@ from caa_downloader.utils import (
 log = get_logger("core.manager")
 
 
-class DownloadManager(QtCore.QObject):
+class DownloadManager(ReliabilityMixin, QtCore.QObject):
     sig_task_updated = QtCore.Signal(str)
     sig_task_added = QtCore.Signal(str)
     sig_task_removed = QtCore.Signal(str)
     sig_queue_state = QtCore.Signal(bool)
+    sig_network_waiting = QtCore.Signal(str)  # task_id
+    sig_file_moved = QtCore.Signal(str, bool, str)  # task_id, ok, error
 
     _DB_PROGRESS_SAVE_INTERVAL = 2.0
 
@@ -47,9 +51,11 @@ class DownloadManager(QtCore.QObject):
         self.host_limiter = HostConnectionLimiter()
         self._last_db_save: Dict[str, float] = {}
         self._manual_run_ids = set()
+        self._pending_file_deletes: Dict[str, List[str]] = {}  # removed tasks whose worker is still stopping
         self._worker_started_at: Dict[str, float] = {}
         self._worker_finished_at: Dict[str, float] = {}
         self.queue_running: bool = True
+        self._init_reliability()
 
         self._load_persisted_tasks()
 
@@ -85,6 +91,8 @@ class DownloadManager(QtCore.QObject):
             log.error("Failed to persist task %s: %s", task.id, e)
 
     def _persist_segments(self, task_id: str, segments: List[dict]):
+        if self._segments_of_removed(task_id, segments):
+            return
         try:
             self.config.db.save_segments(task_id, segments)
         except Exception as e:
@@ -127,8 +135,8 @@ class DownloadManager(QtCore.QObject):
         max_connections: int = 0,
         paused: bool = False,
         immediate: bool = False,
+        filename: str = "",
     ) -> str:
-        s = self.config.settings
         norm_url = normalize_url(url).strip()
         tid = str(uuid.uuid4())
         initial_title = (title or "").strip() or url_filename(norm_url)
@@ -154,6 +162,8 @@ class DownloadManager(QtCore.QObject):
             t.append_log("Waiting in stopped queue (click Start Queue or Resume to begin)")
         else:
             t.append_log("Task queued in Main Queue")
+        if filename.strip():
+            self._set_task_meta(t, "_caa_filename", filename.strip())
         self.tasks[tid] = t
         self._persist_task(t, force=True)
         self._wake_concurrency_timer()
@@ -161,17 +171,19 @@ class DownloadManager(QtCore.QObject):
         return tid
 
     def remove_task(self, task_id: str, delete_file: bool = False):
+        if task_id in self.tasks:
+            self._remember_removed(self.tasks[task_id], delete_file)
         self.cancel_task(task_id)
         task = self.tasks.get(task_id)
         if not task:
             return
         if delete_file:
-            for p in (task.filepath, task.last_temp_file):
-                if p and os.path.exists(p):
-                    try:
-                        os.remove(p)
-                    except OSError:
-                        pass
+            paths = [task.filepath, task.last_temp_file]
+            if task_id in self._active_workers:
+                # The worker still has the file open: delete once it has stopped (see _tick / shutdown)
+                self._pending_file_deletes[task_id] = paths
+            else:
+                self._delete_files(paths)
         self.tasks.pop(task_id, None)
         self._manual_run_ids.discard(task_id)
         self._worker_started_at.pop(task_id, None)
@@ -183,6 +195,23 @@ class DownloadManager(QtCore.QObject):
         except Exception as e:
             log.error("Failed to delete task %s: %s", task_id, e)
         self.sig_task_removed.emit(task_id)
+
+    def _delete_files(self, paths: List[str]):
+        for p in dict.fromkeys(p for p in paths if p):
+            if os.path.exists(p):
+                try:
+                    os.remove(p)
+                except OSError as e:
+                    log.warning("Could not delete %s: %s", p, e)
+
+    def _flush_pending_deletes(self, task_id: str):
+        """Delete the files of a removed task after its worker stopped, except files another task uses by now."""
+        paths = self._pending_file_deletes.pop(task_id, [])
+        in_use = {
+            os.path.normcase(os.path.abspath(p))
+            for t in self.tasks.values() for p in (t.filepath, t.last_temp_file) if p
+        }
+        self._delete_files([p for p in paths if p and os.path.normcase(os.path.abspath(p)) not in in_use])
 
     def pause_task(self, task_id: str):
         self._manual_run_ids.discard(task_id)
@@ -199,14 +228,19 @@ class DownloadManager(QtCore.QObject):
             self.sig_task_updated.emit(task_id)
 
     def resume_task(self, task_id: str, *, manual: bool = True):
-        if task_id in self._pause_events:
+        self._net_wait.pop(task_id, None)
+        if task_id in self._pause_events and not getattr(self._active_workers.get(task_id), "_caa_superseded", False):
             self._pause_events[task_id].clear()
+        old_worker, cancel_ev = self._active_workers.get(task_id), self._cancel_events.get(task_id)
+        if old_worker is not None and cancel_ev is not None and cancel_ev.is_set():
+            # The canceled worker is still exiting: ignore its outcome; _tick starts a new one when it is gone
+            old_worker._caa_superseded = True
         task = self.tasks.get(task_id)
         if task and task.status in (TaskStatus.PAUSED, TaskStatus.ERROR, TaskStatus.CANCELED, TaskStatus.QUEUED):
             if manual:
                 self._manual_run_ids.add(task_id)
             task.status = TaskStatus.QUEUED
-            task.error_message = ""
+            task.error_message = task.error_code = ""
             task.notified = False
             self._persist_task(task, force=True)
             self._wake_concurrency_timer()
@@ -257,7 +291,7 @@ class DownloadManager(QtCore.QObject):
             if w and w.isRunning():
                 w.wait(2000)
         if validate:
-            proxy, trust_env = self._resolve_proxy()
+            proxy, trust_env = self._resolve_proxy(norm)
             headers = self._parse_custom_headers(task.custom_headers_json)
             probe = probe_url_head(
                 norm,
@@ -307,6 +341,7 @@ class DownloadManager(QtCore.QObject):
 
     def shutdown(self):
         self._concurrency_timer.stop()
+        self._shutdown_reliability()
         for tid, ev in list(self._pause_events.items()):
             ev.set()
             t = self.tasks.get(tid)
@@ -318,12 +353,20 @@ class DownloadManager(QtCore.QObject):
         for w in list(self._active_workers.values()):
             if w.isRunning():
                 w.wait(3000)
+        for tid in list(self._pending_file_deletes):
+            self._flush_pending_deletes(tid)
         for t in self.tasks.values():
             self._persist_task(t, force=True)
         self.config.close()
 
-    def _resolve_proxy(self):
+    def _proxy_for_task(self, task: DownloadTask):
+        return self._resolve_proxy(task.url)
+
+    def _resolve_proxy(self, url: str = ""):
         s = self.config.settings
+        rule = proxy_rule_for_url(s, url)
+        if rule is not None:
+            return rule
         if s.proxy_mode == "custom":
             url = sanitize_proxy_string(s.proxy_protocol, s.proxy_host, s.proxy_port, s.proxy_user, s.proxy_pass)
             if url:
@@ -349,6 +392,8 @@ class DownloadManager(QtCore.QObject):
 
     def _tick(self):
         now_m = time.monotonic()
+        self._check_network_waits()
+        self._check_stalled()
         finished_ids = []
         for k, w in list(self._active_workers.items()):
             reported = bool(getattr(w, "_caa_reported_outcome", False))
@@ -371,6 +416,9 @@ class DownloadManager(QtCore.QObject):
             self._worker_finished_at.pop(tid, None)
             if w:
                 w.deleteLater()
+            if tid in self._pending_file_deletes:
+                # Deferred so that file signals the worker queued before exiting are delivered first
+                QtCore.QTimer.singleShot(0, lambda t=tid: self._flush_pending_deletes(t))
             tk = self.tasks.get(tid)
             reported = bool(getattr(w, "_caa_reported_outcome", False)) if w is not None else True
             if tk and not reported and tk.status == TaskStatus.DOWNLOADING:
@@ -416,13 +464,16 @@ class DownloadManager(QtCore.QObject):
 
     def _start_worker(self, task: DownloadTask) -> bool:
         s = self.config.settings
+        if self.is_waiting_for_network(task.id) or proxy_decision_pending(s, task.url):
+            return False
+        self._clear_offline_note(task)
         pause_ev = threading.Event()
         cancel_ev = threading.Event()
         self._pause_events[task.id] = pause_ev
         self._cancel_events[task.id] = cancel_ev
 
         try:
-            proxy, trust_env = self._resolve_proxy()
+            proxy, trust_env = self._proxy_for_task(task)
             saved_segs = self.config.db.load_segments(task.id)
             limiter = CompositeRateLimiter(self.global_rate_bucket, self._get_task_bucket(task))
             conns = task.max_connections or s.max_connections
@@ -446,6 +497,8 @@ class DownloadManager(QtCore.QObject):
                 existing_segments=saved_segs,
                 expected_etag=task.etag,
                 expected_last_modified=task.last_modified,
+                expected_total=task.total,
+                preferred_filename=str(self._task_meta(task).get("_caa_filename") or ""),
                 rate_limiter=limiter,
                 host_limiter=self.host_limiter,
                 allow_media_fallback=False,
@@ -470,6 +523,8 @@ class DownloadManager(QtCore.QObject):
         self._worker_started_at[task.id] = time.monotonic()
 
         def on_progress(tid, d):
+            if getattr(worker, "_caa_superseded", False):
+                return
             tk = self.tasks.get(tid)
             if not tk:
                 return
@@ -514,6 +569,9 @@ class DownloadManager(QtCore.QObject):
             self.sig_task_updated.emit(tid)
 
         def on_file(tid, path):
+            if tid in self._pending_file_deletes:
+                self._pending_file_deletes[tid].append(path)
+                return
             tk = self.tasks.get(tid)
             if tk and path:
                 tk.last_temp_file = path
@@ -521,10 +579,15 @@ class DownloadManager(QtCore.QObject):
                 self.sig_task_updated.emit(tid)
 
         def on_done(tid, final_path):
+            if tid in self._pending_file_deletes:
+                self._pending_file_deletes[tid].append(final_path)
+                return
             worker._caa_reported_outcome = True
             self._manual_run_ids.discard(tid)
             tk = self.tasks.get(tid)
             if not tk:
+                return
+            if final_path and self._html_page_received(tk, final_path):
                 return
             tk.status = TaskStatus.COMPLETED
             tk.progress_percent = 100.0
@@ -536,6 +599,8 @@ class DownloadManager(QtCore.QObject):
             if tk.filepath and not tk.title:
                 tk.title = os.path.basename(tk.filepath)
             self.config.db.clear_segments(tid)
+            tk.error_code = tk.error_message = ""
+            self._mark_finished_file(tk)
             tk.append_log(f"Download completed: {os.path.basename(tk.filepath or '')}")
             self._persist_task(tk, force=True)
             self.sig_task_updated.emit(tid)
@@ -544,16 +609,20 @@ class DownloadManager(QtCore.QObject):
                 status="success", timestamp=time.time(),
             ))
 
-        def on_error(tid, msg):
+        def on_error(tid, msg, network_checked=False):
+            if not network_checked and getattr(worker, "_caa_superseded", False):
+                return
             worker._caa_reported_outcome = True
             self._manual_run_ids.discard(tid)
             tk = self.tasks.get(tid)
             if not tk:
                 return
-            if tid in self._pause_events and self._pause_events[tid].is_set():
+            if pause_ev.is_set():
                 tk.status = TaskStatus.PAUSED
-            elif msg == "canceled" or (tid in self._cancel_events and self._cancel_events[tid].is_set()):
+            elif msg == "canceled" or cancel_ev.is_set():
                 tk.status = TaskStatus.CANCELED
+            elif not network_checked and self._wait_for_network(tk, msg, lambda: on_error(tid, msg, True)):
+                return
             else:
                 tk.status = TaskStatus.ERROR
             tk.speed = 0.0

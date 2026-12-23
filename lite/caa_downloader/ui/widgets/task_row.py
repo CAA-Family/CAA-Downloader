@@ -11,6 +11,8 @@ from caa_downloader.core.models import DownloadTask, TaskStatus
 from caa_downloader.core.url_router import classify_file_category
 from caa_downloader.i18n import Translations
 from caa_downloader.ui.icons import line_icon, tabular_font
+from caa_downloader.ui.dialogs.task_tools import error_text
+from caa_downloader.ui.task_extras import add_extra_actions
 from caa_downloader.ui.theme import current_tokens, status_color
 from caa_downloader.ui.widgets.progress import FileTypeIcon, SlimProgress
 from caa_downloader.utils import format_bytes, format_eta, format_speed
@@ -180,6 +182,7 @@ class TaskWidget(QtWidgets.QFrame):
             menu.addAction(tr("Open file"), lambda: self.sig_open_file.emit(self.task.id))
         menu.addAction(tr("Open folder"), lambda: self.sig_open_folder.emit(self.task.id))
         menu.addAction(tr("Copy URL"), lambda: QtWidgets.QApplication.clipboard().setText(self.task.url))
+        add_extra_actions(menu, self.task, tr)
         menu.addSeparator()
         menu.addAction(tr("Delete from list"), lambda: self.sig_delete.emit(self.task.id, False))
         menu.addAction(tr("Delete with file"), lambda: self.sig_delete.emit(self.task.id, True))
@@ -205,7 +208,9 @@ class TaskWidget(QtWidgets.QFrame):
         ts = time.strftime("%Y-%m-%d %H:%M", time.localtime(task.added_time)) if task.added_time else ""
         sub_parts = [st_map.get(task.status, task.status)]
         if task.status == TaskStatus.ERROR and task.error_message:
-            sub_parts = [f"{tr('Error')}: {task.error_message[:80]}"]
+            sub_parts = [f"{tr('Error')}: {error_text(self.tr, task)[:110]}"]
+        elif task.error_code == "offline":
+            sub_parts = [tr("Waiting for the network")]
         if ts:
             sub_parts.append(ts)
         self.lbl_sub.setText("  ·  ".join(sub_parts))

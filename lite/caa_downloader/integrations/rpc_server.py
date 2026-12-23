@@ -13,12 +13,15 @@ Security hardening:
 import hmac
 import http.server
 import json
+import re
 import secrets
 import socket
 import socketserver
 import sys
 import threading
+import time
 from typing import Any, Dict, Optional
+from urllib.parse import urlparse
 
 from PySide6 import QtCore
 
@@ -31,6 +34,13 @@ log = get_logger("integrations.rpc_server")
 DEFAULT_RPC_PORT = 16890
 MAX_RPC_BODY_BYTES = 256 * 1024
 _ALLOWED_ORIGIN_PREFIXES = ("chrome-extension://", "moz-extension://", "extension://", "safari-web-extension://")
+
+
+def _host_of(url: str) -> str:
+    try:
+        return (urlparse(url).hostname or "").lower()
+    except ValueError:
+        return ""
 
 
 def generate_rpc_token() -> str:
@@ -73,7 +83,7 @@ class LocalRpcServer(QtCore.QObject):
     """Lightweight loopback-only HTTP RPC server emitting Qt signals to MainWindow."""
 
     sig_download_request = QtCore.Signal(dict)  # {url, filename, referer, cookies, user_agent, silent}
-    sig_batch_request = QtCore.Signal(dict)     # {items: [{url, filename, referer}], referer, cookies, user_agent}
+    sig_batch_request = QtCore.Signal(dict)     # {items: [{url, filename, referer, cookies}], referer, user_agent}
     sig_task_action = QtCore.Signal(str, str)   # task_id, action ('pause' | 'resume')
 
     def __init__(
@@ -92,6 +102,7 @@ class LocalRpcServer(QtCore.QObject):
         self._httpd: Optional[_ThreadingRpcServer] = None
         self._thread: Optional[threading.Thread] = None
         self._bound_port: int = 0
+        self.last_extension_contact: Optional[Dict[str, Any]] = None  # {"time", "version"}; memory only
 
     @property
     def is_running(self) -> bool:
@@ -100,6 +111,11 @@ class LocalRpcServer(QtCore.QObject):
     @property
     def bound_port(self) -> int:
         return self._bound_port
+
+    def _note_client(self, header: str):
+        m = re.fullmatch(r"ext/([0-9.]{1,20})", header or "")
+        if m:
+            self.last_extension_contact = {"time": time.time(), "version": m.group(1)}
 
     def _verify_token(self, provided: str) -> bool:
         if not self.token or not provided:
@@ -130,7 +146,7 @@ class LocalRpcServer(QtCore.QObject):
                 if origin and _is_allowed_origin(origin):
                     self.send_header("Access-Control-Allow-Origin", origin)
                     self.send_header("Vary", "Origin")
-                self.send_header("Access-Control-Allow-Headers", "Content-Type, X-CAA-Token, Authorization")
+                self.send_header("Access-Control-Allow-Headers", "Content-Type, X-CAA-Token, X-CAA-Client, Authorization")
                 self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
                 self.end_headers()
                 self.wfile.write(raw)
@@ -144,7 +160,7 @@ class LocalRpcServer(QtCore.QObject):
                 if origin:
                     self.send_header("Access-Control-Allow-Origin", origin)
                     self.send_header("Vary", "Origin")
-                self.send_header("Access-Control-Allow-Headers", "Content-Type, X-CAA-Token, Authorization")
+                self.send_header("Access-Control-Allow-Headers", "Content-Type, X-CAA-Token, X-CAA-Client, Authorization")
                 self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
                 self.end_headers()
 
@@ -156,6 +172,8 @@ class LocalRpcServer(QtCore.QObject):
                 path = self.path.split("?", 1)[0].rstrip("/")
                 if path in ("/api/ping", "/ping"):
                     auth_ok = owner._verify_token(_extract_token(self.headers))
+                    if auth_ok:
+                        owner._note_client(self.headers.get("X-CAA-Client") or "")
                     self._send_json(
                         200,
                         {"ok": True, "app": APP_NAME, "version": APP_VERSION, "auth": auth_ok},
@@ -253,6 +271,13 @@ class LocalRpcServer(QtCore.QObject):
                     if not isinstance(raw_items, list) or not raw_items:
                         self._send_json(400, {"ok": False, "error": "Empty batch items"}, origin=origin)
                         return
+                    referer = str(data.get("referer") or "").strip()[:2048]
+                    cookie_sets = data.get("cookie_sets")
+                    cookie_sets = cookie_sets if isinstance(cookie_sets, list) else []
+                    # Older extensions send only the page's cookies: they belong to the page's own host
+                    page_cookies = str(data.get("cookies") or "").strip()[:16384]
+                    first = raw_items[0].get("url") if isinstance(raw_items[0], dict) else raw_items[0]
+                    page_host = _host_of(referer or str(first or ""))
                     valid_items = []
                     seen_u = set()
                     for it in raw_items[:500]:
@@ -269,14 +294,18 @@ class LocalRpcServer(QtCore.QObject):
                         if not u or u in seen_u or not looks_like_url(u) or not u.lower().startswith(("http://", "https://")):
                             continue
                         seen_u.add(u)
-                        valid_items.append({"url": u, "filename": fn, "referer": iref})
+                        idx = it.get("cookie_set") if isinstance(it, dict) else None
+                        if type(idx) is int and 0 <= idx < len(cookie_sets):
+                            cookies = str(cookie_sets[idx] or "").strip()[:16384]
+                        else:
+                            cookies = page_cookies if page_host and _host_of(u) == page_host else ""
+                        valid_items.append({"url": u, "filename": fn, "referer": iref, "cookies": cookies})
                     if not valid_items:
                         self._send_json(400, {"ok": False, "error": "No valid URLs in batch"}, origin=origin)
                         return
                     req = {
                         "items": valid_items,
-                        "referer": str(data.get("referer") or "").strip()[:2048],
-                        "cookies": str(data.get("cookies") or "").strip()[:16384],
+                        "referer": referer,
                         "user_agent": str(data.get("user_agent") or "").strip()[:512],
                     }
                     try:

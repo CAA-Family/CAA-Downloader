@@ -2,7 +2,7 @@
 
 A lightweight, fast, open-source multi-connection HTTP/HTTPS download manager for **Windows, Linux, and macOS** built with Python & PySide6 — including our **100% open-source Browser Extension & Native Messaging Host**.
 
-- **Version:** `v2.3.0`
+- **Version:** `v2.6.0`
 - **License:** MIT
 - **Platforms:** Windows 10/11, Linux (x64), macOS (Apple Silicon / Intel)
 - **Languages:** English, فارسی (RTL), Türkçe, Azərbaycanca
@@ -17,7 +17,10 @@ A lightweight, fast, open-source multi-connection HTTP/HTTPS download manager fo
 - **Native OS Integration:** Windows 11 Taskbar progress bar & interactive Toast notifications, plus native tray/autostart/trash support on Linux & macOS.
 - **Persistent SQLite WAL Storage:** Thread-safe crash-proof download list and segment recovery with OS-backed secret protection.
 - **Open-Source Browser Extension:** Chrome, Edge, Brave, Opera, Vivaldi, and Firefox extension with zero-config Native Messaging auto-launch, batch page link grabbing, `Ctrl` force-capture, and live Popup mini-dashboard.
-- **Proxy Support:** System Proxy, Custom HTTP/HTTPS/SOCKS5, Browser Proxy, or Direct.
+- **Proxy Support:** System Proxy, Custom HTTP/HTTPS/SOCKS5, Browser Proxy, PAC script (Windows), "no proxy" list, or Direct.
+- **Network Recovery:** Waits while the network is gone, renews stuck connections, explains errors in plain words.
+- **Handy Tools:** Link picker, search filters (`status:error size:>1gb`), rename / move, undo, connections per download, and a command line (`--add URL --dir FOLDER --silent`).
+- **Accessible:** Keyboard and screen reader support, readable colours and a high contrast option.
 - **Modern Lightweight UI:** Clean PySide6 interface with Frosted Daylight & Modern Carbon live themes and a live speed sparkline.
 
 ---

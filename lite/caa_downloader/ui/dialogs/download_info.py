@@ -9,6 +9,7 @@ from caa_downloader.core.manager import DownloadManager
 from caa_downloader.core.models import TaskStatus
 from caa_downloader.core.url_router import classify_file_category
 from caa_downloader.i18n import Translations
+from caa_downloader.ui.dialogs.task_tools import ConnectionsSpin, error_text, make_selectable
 from caa_downloader.ui.icons import tabular_font
 from caa_downloader.ui.theme import apply_card_shadow, current_tokens, status_color
 from caa_downloader.ui.widgets.progress import FileTypeIcon, SegmentedProgress
@@ -43,8 +44,14 @@ class DownloadInfoDialog(QtWidgets.QDialog):
         self.lbl_url = QtWidgets.QLabel()
         self.lbl_url.setObjectName("MetaLabel")
         self.lbl_url.setWordWrap(True)
+        make_selectable(self.lbl_name, tr, self.lbl_name.text)
+        make_selectable(self.lbl_url, tr, self.lbl_url.text)
+        self.lbl_error = QtWidgets.QLabel()
+        self.lbl_error.setWordWrap(True)
+        make_selectable(self.lbl_error, tr, self.lbl_error.text)
         col.addWidget(self.lbl_name)
         col.addWidget(self.lbl_url)
+        col.addWidget(self.lbl_error)
         hl.addLayout(col, 1)
         self.lbl_badge = QtWidgets.QLabel()
         hl.addWidget(self.lbl_badge)
@@ -89,12 +96,20 @@ class DownloadInfoDialog(QtWidgets.QDialog):
         btn_apply = QtWidgets.QPushButton(tr.tr("Apply"))
         btn_apply.setProperty("class", "subtle")
         btn_apply.clicked.connect(lambda: self.mgr.set_task_rate_limit(self.task_id, self.spin_limit.value()))
+        lbl_c = QtWidgets.QLabel(tr.tr("Connections") + ":")
+        lbl_c.setObjectName("MetaLabel")
+        task0 = mgr.tasks.get(task_id)
+        self.spin_connections = ConnectionsSpin(tr, task0.max_connections if task0 else 0)
+        self.spin_connections.editingFinished.connect(
+            lambda: self.mgr.set_task_connections(self.task_id, self.spin_connections.value()))
         btn_refresh = QtWidgets.QPushButton(tr.tr("Refresh Download Address"))
         btn_refresh.setProperty("class", "subtle")
         btn_refresh.clicked.connect(self._refresh_address)
         lim_row.addWidget(lbl_l)
         lim_row.addWidget(self.spin_limit)
         lim_row.addWidget(btn_apply)
+        lim_row.addWidget(lbl_c)
+        lim_row.addWidget(self.spin_connections)
         lim_row.addStretch()
         lim_row.addWidget(btn_refresh)
         pl.addLayout(lim_row)
@@ -134,6 +149,15 @@ class DownloadInfoDialog(QtWidgets.QDialog):
         name = task.title or os.path.basename(task.filepath or task.last_temp_file) or task.url
         self.lbl_name.setText(name)
         self.lbl_url.setText(task.url)
+        note = ""
+        if task.status == TaskStatus.ERROR:
+            note = error_text(self.tr, task)
+        elif task.error_code == "offline":
+            note = tr("Waiting for the network")
+        elif task.status == TaskStatus.DOWNLOADING and task.downloaded > 0 and not task.accept_ranges:
+            note = tr("No resume: pausing starts over")
+        self.lbl_error.setText(note)
+        self.lbl_error.setVisible(bool(note))
         cat = classify_file_category(path=task.filepath or task.last_temp_file, title=task.title, url=task.url, mime=task.mime_type)
         self.icon.set_state(cat, task.status)
         self.lbl_badge.setText(task.status.capitalize())
@@ -162,7 +186,10 @@ class DownloadInfoDialog(QtWidgets.QDialog):
         if not task:
             return
         if task.status == TaskStatus.DOWNLOADING:
-            self.mgr.pause_task(self.task_id)
+            win = next((w for w in QtWidgets.QApplication.topLevelWidgets()
+                        if hasattr(w, "confirm_pause") and w.mgr is self.mgr), None)
+            if win is None or win.confirm_pause([self.task_id], parent=self):
+                self.mgr.pause_task(self.task_id)
         else:
             self.mgr.resume_task(self.task_id)
 

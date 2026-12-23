@@ -2,6 +2,54 @@
 
 All notable changes to **CAA Downloader** are documented in this file.
 
+## [2.6.0] — 2026-12-23
+
+Contains everything that was planned for 2.4 and 2.5.
+
+### New in both editions
+- **Browser connection check** in Settings: shows which part (host registration, extension, local server) is missing.
+- **Connections per download**, changeable while it runs.
+- **Rename or move** a download before, during and after the transfer; find a file that was moved by hand.
+- **Undo** for removed downloads, drag finished files to other programs, copy links with `Ctrl+Shift+C`.
+- **Readable errors** with a suggestion; a web page that arrives instead of a file is reported, not saved as the file.
+- **Waits when the network is gone** and continues by itself; stuck connections are renewed.
+- **Mark of the Web** on finished files (Windows), optional server date for files.
+- **Command line:** `--add`, `--dir`, `--name`, `--connections`, `--queue`, `--paused`, `--silent`, `--start-queue`, `--stop-queue`.
+- **Proxy scripts (PAC, Windows)** and a "no proxy" list.
+- **Link picker** for links sent from a page, with search and file type.
+- **Search filters** such as `status:error site:example.com size:>100mb date:week ext:zip`.
+- **Keyboard and screen reader support**, readable colours in every theme and a *High contrast* option.
+- **Signed updates (Windows installer):** the program can download and check an update and go back to the previous version. Active only after a signing key has been set.
+- **Extension:** choose the keys for "always" and "never", pause capturing, privacy statement and separate store packages.
+
+### New in the Full edition
+- **Speed by time of day**, **data limit** per hour, day or month, and local **statistics**.
+- **Settings per site** (connections, speed, folder, queue, proxy, user agent).
+- **Multi-part archives** (`.part1.rar`, `.7z.001`, `.zip.001`, `.z01`): extracted once, after the last part.
+- **Contents of a ZIP file** before downloading it.
+- **Convert finished files** (MP4, MKV, MP3, M4A) by hand or automatically; the original stays.
+- **Tags**, own categories by site and extension, choice of table columns.
+- **Site Grabber projects:** saved settings, address patterns, size limits, saved logins, folders of the site, and periodic sync that only loads new or changed files.
+- **Script after a download** (off by default, needs confirmation, can never be set from outside the program), sounds per event, antivirus with own parameters.
+- **Your own theme**, with import and export.
+- **Weekly backup** of settings and download list.
+- **AppImage** for Linux and generated files for winget and Homebrew.
+
+### Fixed
+- A file that changed on the server is no longer mixed with the old part; the download starts again.
+- `Authorization` and `Cookie` are not sent to other hosts after a redirect, and every link of a batch only gets the cookies of its own site.
+- One-time stop schedules run once; downloads keep working after sleep and hibernate; *Refresh Address* no longer stops the queue.
+- A file created meanwhile under the same name is not overwritten. *Overwrite* removes the old file only after the last confirmation.
+- The name entered by the user is used. HTTP/2 errors continue the same partial file.
+- Removing or canceling a running download and resuming quickly afterwards work reliably.
+- *Direct* proxy mode, user agent, referer and cookies reach the media engine.
+- Subtitles and SponsorBlock chapters are really written into the file; one broken video no longer stops a playlist.
+- Order after a download: checksum, antivirus, extraction. An unfinished scan is not reported as clean.
+- Extraction does not overwrite existing files. *Resume All* leaves canceled and failed downloads alone.
+- Tokens are hidden in logs, archive passwords are stored encrypted, a damaged `config.json` is kept as a copy.
+
+---
+
 ## [2.3.0] — 2026-12-19
 
 ### Performance & Architecture

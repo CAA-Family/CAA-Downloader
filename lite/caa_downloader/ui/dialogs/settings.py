@@ -24,6 +24,7 @@ from caa_downloader.integrations.native_host import (
 from caa_downloader.integrations.rpc_server import generate_rpc_token
 from caa_downloader.paths import ensure_dir
 from caa_downloader.storage.config import ConfigManager
+from caa_downloader.ui.dialogs.task_tools import AdvancedSettings, ProxyRules
 from caa_downloader.ui.icons import line_icon
 from caa_downloader.ui.theme import (
     THEME_META,
@@ -183,6 +184,7 @@ class SettingsDialog(QtWidgets.QDialog):
             ("speed", "bolt", "#3B82F6", tr.tr("Connection & Speed"), self._page_connection()),
             ("network", "globe", "#8B5CF6", tr.tr("Proxy & Network"), self._page_network()),
             ("appearance", "palette", "#10B981", tr.tr("Appearance & Themes"), self._page_appearance()),
+            ("advanced", "gear", "#64748B", tr.tr("Advanced"), self._page_advanced()),
         ]
         for idx, (_key, ic, col, label, page_w) in enumerate(sections):
             btn = QtWidgets.QPushButton("  " + label.replace("&", "&&"))
@@ -393,6 +395,7 @@ class SettingsDialog(QtWidgets.QDialog):
         form.addRow(tr.tr("Protocol") + ":", self.cb_protocol)
         form.addRow(tr.tr("Host / IP") + ":", self.le_host)
         form.addRow(tr.tr("Port") + ":", self.le_port)
+        self._proxy_rules = ProxyRules(form, self.cb_proxy_mode, s, tr)
         v1.addLayout(form)
 
         c2, v2 = self._make_card(tr.tr("Browser Integration"))
@@ -402,6 +405,10 @@ class SettingsDialog(QtWidgets.QDialog):
         self.cb_native_host.toggled.connect(lambda _on: setattr(self, "_user_touched_nh", True))
         btn_ext = QtWidgets.QPushButton(tr.tr("Open Extension Folder"))
         btn_ext.setProperty("class", "subtle")
+        btn_doctor = QtWidgets.QPushButton(tr.tr("Browser Connection Check"))
+        btn_doctor.setProperty("class", "subtle")
+        btn_doctor.setVisible(hasattr(self.parent(), "open_connection_doctor"))
+        btn_doctor.clicked.connect(lambda: self.parent().open_connection_doctor())
         btn_ext.clicked.connect(lambda: QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(browser_extension_dir())))
         self.cb_rpc_enabled = ToggleSwitch(tr.tr("Enable browser extension companion"))
         self.cb_rpc_enabled.setChecked(bool(s.rpc_enabled))
@@ -428,6 +435,10 @@ class SettingsDialog(QtWidgets.QDialog):
         v2.addWidget(self.cb_rpc_enabled)
         v2.addLayout(f2)
         return self._wrap_page(tr.tr("Proxy & Network"), [c1, c2])
+
+    def _page_advanced(self):
+        self._advanced = AdvancedSettings(self)
+        return self._advanced.page
 
     def _page_appearance(self):
         tr = self.tr
@@ -486,6 +497,8 @@ class SettingsDialog(QtWidgets.QDialog):
         s.proxy_protocol = self.cb_protocol.currentData() or s.proxy_protocol
         s.proxy_host = self.le_host.text().strip()
         s.proxy_port = self.le_port.text().strip()
+        self._advanced.apply()
+        self._proxy_rules.apply()
         s.rpc_enabled = self.cb_rpc_enabled.isChecked()
         s.rpc_port = self.spin_rpc_port.value()
         if self.le_rpc_token.text().strip():

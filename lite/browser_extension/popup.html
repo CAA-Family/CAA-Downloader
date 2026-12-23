@@ -37,7 +37,13 @@
         <input type="checkbox" id="chkEnabled">
         <span class="slider"></span>
       </label>
-      <div class="hint">Hold <strong>Alt</strong> to download with the browser, or hold <strong>Ctrl</strong> to force download with CAA.</div>
+      <div class="hint">Hold <strong id="hintBypass">Alt</strong> to download with the browser, or hold <strong id="hintForce">Ctrl</strong> to force download with CAA.</div>
+      <div class="pause-row">
+        <button id="btnPauseHour" class="pause-btn">Pause for 1 hour</button>
+        <button id="btnPauseManual" class="pause-btn">Pause until I turn it on</button>
+        <button id="btnPauseSite" class="pause-btn">Off on this site</button>
+      </div>
+      <div class="hint" id="pauseState"></div>
     </div>
 
     <details class="card" id="filterDetails">
@@ -49,6 +55,18 @@
       <div class="field">
         <label for="inpExts">File extensions (comma separated)</label>
         <textarea id="inpExts" rows="2"></textarea>
+      </div>
+    </details>
+
+    <details class="card" id="keyDetails">
+      <summary class="card-summary">Shortcut Keys</summary>
+      <div class="field" style="margin-top:8px;">
+        <label for="selBypass">Download with the browser</label>
+        <select id="selBypass"><option value="Alt">Alt</option><option value="Control">Ctrl</option><option value="Shift">Shift</option><option value="">None</option></select>
+      </div>
+      <div class="field">
+        <label for="selForce">Force download with CAA</label>
+        <select id="selForce"><option value="Control">Ctrl</option><option value="Alt">Alt</option><option value="Shift">Shift</option><option value="">None</option></select>
       </div>
     </details>
 

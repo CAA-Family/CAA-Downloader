@@ -21,6 +21,7 @@ from caa_downloader.constants import (
 )
 from caa_downloader.core.manager import DownloadManager
 from caa_downloader.core.models import DownloadTask, TaskStatus
+from caa_downloader.core.task_search import matches_query
 from caa_downloader.core.url_router import classify_file_category
 from caa_downloader.i18n import Translations
 from caa_downloader.integrations.rpc_server import LocalRpcServer
@@ -32,7 +33,10 @@ from caa_downloader.ui.dialogs.download_info import DownloadInfoDialog
 from caa_downloader.ui.dialogs.settings import SettingsDialog
 from caa_downloader.ui.dialogs.startup import AboutDialog
 from caa_downloader.ui.icons import line_icon, make_labeled_tool_button, refresh_tool_button, tabular_font
+from caa_downloader.ui.search_filters import attach_search_filters
+from caa_downloader.ui.task_extras import RowMouseFilter, TaskExtrasMixin
 from caa_downloader.ui.theme import apply_app_theme, current_tokens
+from caa_downloader.ui.update_flow import UpdateFlowMixin
 from caa_downloader.ui.widgets.progress import Sparkline
 from caa_downloader.ui.widgets.sidebar import SideItem
 from caa_downloader.ui.widgets.task_row import TaskWidget
@@ -41,7 +45,7 @@ from caa_downloader.utils import format_bytes, format_speed, looks_like_url, nor
 log = get_logger("ui.main_window")
 
 
-class MainWindow(QtWidgets.QMainWindow):
+class MainWindow(TaskExtrasMixin, UpdateFlowMixin, QtWidgets.QMainWindow):
     _sig_disk_space_ready = QtCore.Signal(str)
 
     def __init__(self, cfg: ConfigManager, lang: str):
@@ -73,6 +77,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._build_ui()
         self._setup_shortcuts()
         self._setup_rpc()
+        self._init_task_extras()
         self._load_existing()
 
     def apply_icon(self):
@@ -86,6 +91,9 @@ class MainWindow(QtWidgets.QMainWindow):
         menu.addAction(self.tr.tr("Show"), self._restore_window)
         menu.addAction(self.tr.tr("Add URL"), self.open_add_dialog)
         menu.addSeparator()
+        menu.addAction(self.tr.tr("Check for Updates"), lambda: self.check_for_updates(manual=True))
+        if self.can_go_back():
+            menu.addAction(self.tr.tr("Go Back to the Previous Version"), self.go_back_a_version)
         menu.addAction(self.tr.tr("Quit"), self._quit_app)
         self.tray.setContextMenu(menu)
         self.tray.activated.connect(lambda r: self._restore_window() if r == QtWidgets.QSystemTrayIcon.DoubleClick else None)
@@ -95,6 +103,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self.showNormal()
         self.raise_()
         self.activateWindow()
+
+    def quit_application(self):
+        self._quit_app()
 
     def _quit_app(self):
         self.close()
@@ -134,7 +145,7 @@ class MainWindow(QtWidgets.QMainWindow):
         for ic, lbl, tip, cb, col in (
             ("play", tr("Resume"), tr("Resume selected"), self._resume_selected, "#10B981"),
             ("pause", tr("Stop"), tr("Pause selected"), self._pause_selected, "#F59E0B"),
-            ("stop-all", tr("Stop All"), tr("Pause all downloads"), self.mgr.pause_all, "#FB7185"),
+            ("stop-all", tr("Stop All"), tr("Pause all downloads"), self._pause_all, "#FB7185"),
             ("trash", tr("Delete"), tr("Delete selected"), self._delete_selected, "#EF4444"),
             ("clear-done", tr("Clear Done"), tr("Delete completed"), self.mgr.clear_completed, None),
             ("gear", tr("Settings"), tr("Settings"), self.open_settings, None),
@@ -151,6 +162,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.le_search.setPlaceholderText(tr("Search downloads..."))
         self.le_search.setClearButtonEnabled(True)
         self.le_search.textChanged.connect(self._refresh_views)
+        attach_search_filters(self.le_search, tr, lambda: self)
         tl.addWidget(self.le_search)
         outer.addWidget(topbar)
 
@@ -303,7 +315,7 @@ class MainWindow(QtWidgets.QMainWindow):
         )
         self.rpc_server.sig_download_request.connect(self._on_rpc_request)
         self.rpc_server.sig_task_action.connect(self._on_rpc_task_action)
-        self.rpc_server.sig_batch_request.connect(self._on_rpc_batch_request)
+        self.rpc_server.sig_batch_request.connect(self._on_rpc_batch)
         if self.cfg.settings.rpc_enabled:
             self.rpc_server.start(self.cfg.settings.rpc_port, self.cfg.settings.rpc_token)
 
@@ -331,17 +343,33 @@ class MainWindow(QtWidgets.QMainWindow):
         elif action == "resume":
             self.mgr.resume_task(tid)
 
+    def _on_rpc_batch(self, req: dict):
+        """Links sent by the browser: the user chooses first when there are several."""
+        items = list(req.get("items") or [])
+        if len(items) > 1:
+            from caa_downloader.ui.dialogs.link_picker import LinkPickerDialog
+            self._restore_window()
+            dlg = LinkPickerDialog(items, self.tr, self)
+            try:
+                items = dlg.selected_items() if dlg.exec() else []
+            finally:
+                dlg.deleteLater()
+        if items:
+            self._on_rpc_batch_request(dict(req, items=items))
+
     def _on_rpc_batch_request(self, req: dict):
         items = list(req.get("items") or [])
         if not items:
             return
-        headers = {}
-        for src, dst in (("referer", "Referer"), ("cookies", "Cookie"), ("user_agent", "User-Agent")):
+        shared = {}
+        for src, dst in (("referer", "Referer"), ("user_agent", "User-Agent")):
             if req.get(src):
-                headers[dst] = str(req[src])
+                shared[dst] = str(req[src])
         for it in items:
             u = str(it.get("url") or "").strip()
             if u and looks_like_url(u):
+                # Cookies belong to one link only, never to the other hosts of the batch
+                headers = dict(shared, Cookie=str(it["cookies"])) if it.get("cookies") else dict(shared)
                 self.mgr.add_task(u, custom_headers=headers or None, title=str(it.get("filename") or ""), paused=True)
 
     def _on_rpc_request(self, req: dict):
@@ -398,10 +426,7 @@ class MainWindow(QtWidgets.QMainWindow):
             ok = classify_file_category(path=t.filepath or t.last_temp_file, title=t.title, url=t.url, mime=t.mime_type) == k
         else:
             ok = True
-        q = self.le_search.text().strip().lower()
-        if ok and q and q not in (t.title or "").lower() and q not in (t.url or "").lower():
-            ok = False
-        return ok
+        return ok and matches_query(t, self.le_search.text())
 
     def _refresh_views(self):
         S = TaskStatus
@@ -449,12 +474,21 @@ class MainWindow(QtWidgets.QMainWindow):
             self.mgr.resume_task(tid)
 
     def _pause_selected(self):
-        for tid in list(self._selected_ids):
-            self.mgr.pause_task(tid)
+        ids = list(self._selected_ids)
+        if self.confirm_pause(ids):
+            for tid in ids:
+                self.mgr.pause_task(tid)
+
+    def _pause_all(self):
+        if self.confirm_pause(list(self.mgr.tasks)):
+            self.mgr.pause_all()
 
     def _delete_selected(self):
         for tid in list(self._selected_ids):
-            self.mgr.remove_task(tid, delete_file=False)
+            self.remove_task_with_undo(tid)
+
+    def open_cli_link(self, url: str, name: str = ""):
+        self.open_add_dialog(url, filename=name, standalone=not self.isVisible())
 
     def open_add_dialog(
         self,
@@ -492,6 +526,7 @@ class MainWindow(QtWidgets.QMainWindow):
                         title=(filename or (probed.filename if probed else "")),
                         total=(probed.total if probed else 0),
                         custom_headers=dlg.custom_headers() or None,
+                        max_connections=dlg.spin_connections.value(),
                         paused=not dlg.start_immediately,
                         immediate=bool(dlg.start_immediately),
                     )
@@ -621,9 +656,10 @@ class MainWindow(QtWidgets.QMainWindow):
         if not task or tid in self._task_widgets:
             return
         tw = TaskWidget(task, self.tr)
-        tw.sig_pause.connect(self.mgr.pause_task)
+        RowMouseFilter(self, tw, lambda _pos, t=tid: t)
+        tw.sig_pause.connect(self.pause_task_checked)
         tw.sig_resume.connect(self.mgr.resume_task)
-        tw.sig_delete.connect(self.mgr.remove_task)
+        tw.sig_delete.connect(self.remove_task_with_undo)
         tw.sig_open_folder.connect(self.open_task_folder)
         tw.sig_open_file.connect(self.open_task_file)
         tw.sig_clicked.connect(self._select_task)
@@ -695,6 +731,11 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def closeEvent(self, e):
         self._closing = True
+        w = self._update_worker
+        if w is not None and w.isRunning():
+            if hasattr(w, "cancel"):
+                w.cancel.set()
+            w.wait(1500)
         try:
             self._status_timer.stop()
         except Exception:

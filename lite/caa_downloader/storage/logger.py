@@ -3,13 +3,25 @@
 
 import logging
 import os
+import re
 from logging.handlers import RotatingFileHandler
 from typing import Optional
 
 from caa_downloader.paths import ensure_dir, platform_config_dir
+from caa_downloader.utils import redact_url_secrets
 
 _ROOT_LOGGER_NAME = "caa_downloader"
 _CURRENT_LOG_PATH: Optional[str] = None
+
+
+_URL_RE = re.compile(r"\b[a-z][a-z0-9+.-]*://[^\s'\"<>()]+", re.IGNORECASE)
+
+
+class _RedactingFormatter(logging.Formatter):
+    """Masks tokens and passwords of every URL in a record, including those inside error texts and tracebacks."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        return _URL_RE.sub(lambda m: redact_url_secrets(m.group(0)), super().format(record))
 
 
 def setup_logging(base_dir: Optional[str] = None, level: int = logging.INFO) -> str:
@@ -40,7 +52,7 @@ def setup_logging(base_dir: Optional[str] = None, level: int = logging.INFO) -> 
         backupCount=5,
         encoding="utf-8",
     )
-    formatter = logging.Formatter(
+    formatter = _RedactingFormatter(
         "%(asctime)s [%(levelname)s] %(name)s: %(message)s",
         datefmt="%Y-%m-%d %H:%M:%S",
     )
@@ -49,6 +61,11 @@ def setup_logging(base_dir: Optional[str] = None, level: int = logging.INFO) -> 
     logger.propagate = False
     _CURRENT_LOG_PATH = log_path
     return log_path
+
+
+def set_logging_enabled(enabled: bool) -> None:
+    """Turn the log file on or off while the application runs; errors are still written."""
+    logging.getLogger(_ROOT_LOGGER_NAME).setLevel(logging.INFO if enabled else logging.ERROR)
 
 
 def get_logger(name: str = "") -> logging.Logger:

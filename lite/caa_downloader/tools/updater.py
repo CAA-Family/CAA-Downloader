@@ -9,8 +9,8 @@ import json
 import re
 import urllib.error
 import urllib.request
-from dataclasses import dataclass
-from typing import Optional, Tuple
+from dataclasses import dataclass, field
+from typing import Dict, Optional, Tuple
 
 from PySide6 import QtCore
 
@@ -32,6 +32,7 @@ class UpdateInfo:
     release_url: str = APP_GITHUB_URL + "/releases"
     notes: str = ""
     error: str = ""
+    assets: Dict[str, str] = field(default_factory=dict)  # file name -> address
 
 
 def parse_version_tuple(version_str: str) -> Tuple[int, ...]:
@@ -93,6 +94,8 @@ def check_github_release(
             latest_version=clean_latest,
             release_url=html_url,
             notes=body,
+            assets={str(a.get("name")): str(a.get("browser_download_url")) for a in (data.get("assets") or [])
+                    if isinstance(a, dict) and a.get("name") and a.get("browser_download_url")},
         )
     except urllib.error.HTTPError as e:
         log.debug("Update check HTTP error: %s", e.code)

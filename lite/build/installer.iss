@@ -1,7 +1,7 @@
 ﻿; CAA Downloader Lite — Windows Installer Script (Inno Setup 6)
 
 #ifndef MyAppVersion
-  #define MyAppVersion "2.3.0"
+  #define MyAppVersion "2.6.0"
 #endif
 
 #define MyAppName "CAA Downloader Lite"

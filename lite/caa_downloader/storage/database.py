@@ -5,6 +5,7 @@ import json
 import os
 import sqlite3
 import threading
+import weakref
 import time
 from contextlib import contextmanager
 from typing import Any, Dict, List, Optional
@@ -39,6 +40,21 @@ _QUEUE_MIGRATIONS = (
 )
 
 
+class _ThreadConnection:
+    """Lives in the thread-local storage: when the thread ends, so does its connection (every download has a thread)."""
+
+    __slots__ = ("conn", "__weakref__")
+
+    def __init__(self, conn: sqlite3.Connection):
+        self.conn = conn
+
+    def __del__(self):
+        try:
+            self.conn.close()
+        except Exception:
+            pass
+
+
 class StateDatabase:
     """Thread-safe SQLite store with WAL journal mode, thread-local connections, and clean write serialization."""
 
@@ -49,7 +65,7 @@ class StateDatabase:
         self._lock = self._write_lock  # backward-compatible alias
         self._conns_lock = threading.Lock()
         self._local = threading.local()
-        self._all_conns: List[sqlite3.Connection] = []
+        self._all_conns: "weakref.WeakSet[_ThreadConnection]" = weakref.WeakSet()
         self._closed = False
         self._init_schema()
 
@@ -63,8 +79,9 @@ class StateDatabase:
         return conn
 
     def _get_conn(self) -> sqlite3.Connection:
-        conn = getattr(self._local, "conn", None)
-        if conn is not None:
+        holder = getattr(self._local, "conn", None)
+        if holder is not None:
+            conn = holder.conn
             try:
                 # Lightweight guard: if a connection was unexpectedly closed while DB is active, reopen cleanly
                 conn.in_transaction
@@ -74,9 +91,9 @@ class StateDatabase:
         if self._closed:
             raise sqlite3.ProgrammingError("Cannot operate on a closed database.")
         conn = self._open_connection()
-        self._local.conn = conn
+        holder = self._local.conn = _ThreadConnection(conn)
         with self._conns_lock:
-            self._all_conns.append(conn)
+            self._all_conns.add(holder)
         return conn
 
     @property
@@ -629,7 +646,7 @@ class StateDatabase:
             with self._conns_lock:
                 conns = list(self._all_conns)
                 self._all_conns.clear()
-            for conn in conns:
+            for conn in (h.conn for h in conns):
                 try:
                     conn.commit()
                 except Exception:

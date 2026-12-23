@@ -184,10 +184,97 @@ async function testConnection() {
     if (manualDetails) manualDetails.open = true;
     setStatus("warn", "Connected — enter Access Key or enable Automatic connection");
   } else {
-    setStatus("ok", `Connected · v${res.version || "2.3"}`);
+    setStatus("ok", `Connected · v${res.version || "2.6"}`);
   }
   await refreshDashboard();
 }
+
+// ---------- Pausing the interception and choosing the keys ----------
+const btnPauseHour = document.getElementById("btnPauseHour");
+const btnPauseManual = document.getElementById("btnPauseManual");
+const btnPauseSite = document.getElementById("btnPauseSite");
+const pauseState = document.getElementById("pauseState");
+const selBypass = document.getElementById("selBypass");
+const selForce = document.getElementById("selForce");
+let pauseCfg = { pausedUntil: 0, pausedSites: [], bypassKey: "Alt", forceKey: "Control" };
+let currentHost = "";
+
+function renderPause() {
+  const until = Number(pauseCfg.pausedUntil || 0);
+  const paused = until === -1 || until > Date.now();
+  const siteOff = currentHost && pauseCfg.pausedSites.includes(currentHost);
+  btnPauseHour.textContent = paused ? "Turn on again" : "Pause for 1 hour";
+  btnPauseManual.hidden = paused;
+  btnPauseSite.disabled = !currentHost;
+  btnPauseSite.textContent = siteOff ? "On again on this site" : "Off on this site";
+  const parts = [];
+  if (until === -1) parts.push("Paused until you turn it on.");
+  else if (paused) parts.push(`Paused until ${new Date(until).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}.`);
+  if (siteOff) parts.push(`Off on ${currentHost}.`);
+  pauseState.textContent = parts.join(" ");
+  selBypass.value = pauseCfg.bypassKey;
+  selForce.value = pauseCfg.forceKey;
+  const label = (k) => ({ Control: "Ctrl", "": "no key" }[k] || k);
+  document.getElementById("hintBypass").textContent = label(pauseCfg.bypassKey);
+  document.getElementById("hintForce").textContent = label(pauseCfg.forceKey);
+}
+
+function savePause(change) {
+  Object.assign(pauseCfg, change);
+  renderPause();
+  return storageSet(change);
+}
+
+btnPauseHour.addEventListener("click", () => {
+  const until = Number(pauseCfg.pausedUntil || 0);
+  const paused = until === -1 || until > Date.now();
+  savePause({ pausedUntil: paused ? 0 : Date.now() + 3600 * 1000 });
+});
+btnPauseManual.addEventListener("click", () => savePause({ pausedUntil: -1 }));
+btnPauseSite.addEventListener("click", () => {
+  if (!currentHost) return;
+  const sites = pauseCfg.pausedSites.filter((h) => h !== currentHost);
+  if (sites.length === pauseCfg.pausedSites.length) sites.push(currentHost);
+  savePause({ pausedSites: sites });
+});
+// One key cannot mean both things: choosing a used key frees it on the other side
+selBypass.addEventListener("change", () => {
+  const change = { bypassKey: selBypass.value };
+  if (selBypass.value && selBypass.value === pauseCfg.forceKey) change.forceKey = "";
+  savePause(change);
+});
+selForce.addEventListener("change", () => {
+  const change = { forceKey: selForce.value };
+  if (selForce.value && selForce.value === pauseCfg.bypassKey) change.bypassKey = "";
+  savePause(change);
+});
+
+function findCurrentHost() {
+  return new Promise((resolve) => {
+    const done = (tabs) => {
+      try {
+        const u = new URL(tabs[0].url);
+        resolve(/^https?:$/.test(u.protocol) ? u.hostname.toLowerCase() : "");
+      } catch (_e) {
+        resolve("");
+      }
+    };
+    try {
+      const query = { active: true, currentWindow: true };
+      if (IS_BROWSER_PROMISE_API) Promise.resolve(api.tabs.query(query)).then(done).catch(() => resolve(""));
+      else api.tabs.query(query, done);
+    } catch (_e) {
+      resolve("");
+    }
+  });
+}
+
+Promise.all([storageGet(pauseCfg), findCurrentHost()]).then(([cfg, host]) => {
+  pauseCfg = Object.assign({}, pauseCfg, cfg);
+  if (!Array.isArray(pauseCfg.pausedSites)) pauseCfg.pausedSites = [];
+  currentHost = host;
+  renderPause();
+});
 
 storageGet({ enabled: true, port: 16890, token: "", minSizeMB: 1, extensions: DEFAULT_EXTS }).then((cfg) => {
   chkEnabled.checked = Boolean(cfg.enabled);

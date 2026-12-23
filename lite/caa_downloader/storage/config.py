@@ -6,6 +6,8 @@ from dataclasses import asdict, dataclass, field
 import json
 import os
 import secrets
+import shutil
+import time
 from typing import List, Optional
 
 from caa_downloader.constants import DEFAULT_USER_AGENT, HISTORY_CAP
@@ -49,6 +51,21 @@ class Settings:
     rpc_silent_start: bool = False
     browser_exception_domains: List[str] = field(default_factory=list)
     check_updates_on_startup: bool = True
+    mark_of_the_web: bool = True          # tell Windows that finished files came from the Internet
+    file_time_source: str = "download"    # download | server
+    detect_html_pages: bool = True
+    wait_for_network: bool = True
+    stall_timeout_sec: int = 60           # 0 = off
+    slow_speed_kbps: int = 0
+    no_proxy_hosts: List[str] = field(default_factory=list)
+    proxy_pac_url: str = ""
+    recent_dirs: List[str] = field(default_factory=list)
+    double_click_action: str = "default"  # default | file | folder | details
+    reduce_motion: bool = False
+    high_contrast: bool = False
+    last_version: str = ""
+    previous_version: str = ""
+    logging_enabled: bool = True
 
 
 @dataclass
@@ -91,6 +108,12 @@ class ConfigManager:
                 self.settings = Settings(**filtered)
             except Exception as e:
                 log.warning("Failed to load config.json: %s", e)
+                # Keep the damaged file: the next save replaces config.json
+                kept = f"{self.config_path}.corrupt-{time.strftime('%Y%m%d-%H%M%S')}"
+                try:
+                    shutil.copy2(self.config_path, kept)
+                except OSError as copy_error:
+                    log.warning("Could not keep the unreadable config.json: %s", copy_error)
         if self.settings.theme not in ("frosted_daylight", "modern_carbon"):
             self.settings.theme = "frosted_daylight"
         if not (self.settings.rpc_token or "").strip():

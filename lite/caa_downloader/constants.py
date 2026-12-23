@@ -3,9 +3,12 @@
 
 APP_NAME = "CAA Downloader Lite"
 APP_ORG = "CAA"
-APP_VERSION = "2.3.0"
+APP_VERSION = "2.6.0"
 
 APP_GITHUB_URL = "https://github.com/CAA-Family/CAA-Downloader"
+# Public half of the key that signs updates; empty = the program only opens the download page
+UPDATE_PUBLIC_KEY = ""
+UPDATE_EDITION = "lite"
 APP_FULL_URL = "https://github.com/CAA-Family/CAA-Downloader/releases"
 APP_TELEGRAM_URL = "https://t.me/CAA_Family"
 APP_SUPPORT_URL = "https://t.me/CAA_Light"

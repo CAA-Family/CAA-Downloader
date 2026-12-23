@@ -24,6 +24,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import shlex
 import shutil
 import stat
@@ -49,6 +50,8 @@ from caa_downloader.paths import (
 NATIVE_HOST_NAME = "com.caa.downloader"
 CHROME_EXTENSION_ID = "cphjhcedbflmkpenlgpdpcemgfoaknap"
 FIREFOX_EXTENSION_ID = "caa-downloader@caa.local"
+# Ids that the Chrome Web Store and Edge Add-ons give to the published extension (add them after publishing)
+STORE_EXTENSION_IDS: Tuple[str, ...] = ()
 MAX_NATIVE_MSG_BYTES = 1024 * 1024  # 1 MiB safety limit
 
 # HKCU registry locations for all major Windows browsers (no admin rights required)
@@ -280,7 +283,7 @@ def build_manifest_dict(kind: str, launcher_path: str, *, extension_id: str = CH
     if kind == "firefox":
         base["allowed_extensions"] = [FIREFOX_EXTENSION_ID]
     else:
-        base["allowed_origins"] = [f"chrome-extension://{extension_id}/"]
+        base["allowed_origins"] = [f"chrome-extension://{i}/" for i in (extension_id, *STORE_EXTENSION_IDS)]
     return base
 
 
@@ -601,7 +604,7 @@ def launch_caa_app_detached(background: bool = True) -> bool:
             cmd.append("--background")
         flags = 0
         popen_kwargs: Dict[str, Any] = {
-            "cwd": app_dir(),
+            "cwd": os.path.dirname(cmd[0]) if is_frozen() else app_dir(),
             "stdin": subprocess.DEVNULL,
             "stdout": subprocess.DEVNULL,
             "stderr": subprocess.DEVNULL,
@@ -641,6 +644,8 @@ def handle_native_request(
     exceptions = [str(x).strip() for x in (cfg.get("browser_exception_domains") or []) if str(x).strip()]
     rpc_enabled = bool(cfg.get("rpc_enabled", True))
     headers = {"X-CAA-Token": token} if token else {}
+    ext_version = re.sub(r"[^0-9.]", "", str(msg.get("ext_version") or ""))[:20]
+    ping_headers = dict(headers, **({"X-CAA-Client": f"ext/{ext_version}"} if ext_version else {}))
 
     action = str(msg.get("action") or msg.get("type") or "").strip().lower()
 
@@ -666,7 +671,7 @@ def handle_native_request(
                 "version": APP_VERSION,
                 "exceptions": exceptions,
             }
-        status, data = http_fn("GET", f"http://127.0.0.1:{port}/api/ping", headers=headers, timeout=1.5)
+        status, data = http_fn("GET", f"http://127.0.0.1:{port}/api/ping", headers=ping_headers, timeout=1.5)
         running = (status == 200 and bool(data.get("ok")))
         return {
             "ok": True,
@@ -752,8 +757,10 @@ def handle_native_request(
                     break
             if not ready:
                 return {"ok": False, "error": "CAA Downloader launched but did not become ready in time"}
+        raw_sets = msg.get("cookie_sets")
         payload = {
             "items": items[:500],
+            "cookie_sets": [str(c or "")[:16384] for c in raw_sets[:500]] if isinstance(raw_sets, list) else [],
             "referer": str(msg.get("referer") or "").strip()[:2048],
             "cookies": str(msg.get("cookies") or "").strip()[:16384],
             "user_agent": str(msg.get("user_agent") or "").strip()[:512],

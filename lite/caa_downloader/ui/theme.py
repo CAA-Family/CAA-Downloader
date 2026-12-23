@@ -164,6 +164,8 @@ THEMES: Dict[str, Dict[str, str]] = {
     },
 }
 
+from caa_downloader.ui.accessibility import improve_contrast
+
 
 def _is_widget_alive(widget) -> bool:
     if widget is None:
@@ -184,7 +186,9 @@ def resolve_theme_id(theme: Optional[str]) -> str:
 
 
 def compose_tokens(theme: Optional[str]) -> Dict[str, str]:
-    return dict(THEMES[resolve_theme_id(theme)])
+    tokens = dict(THEMES[resolve_theme_id(theme)])
+    improve_contrast(tokens)
+    return tokens
 
 
 _ACTIVE_THEME_ID = "frosted_daylight"

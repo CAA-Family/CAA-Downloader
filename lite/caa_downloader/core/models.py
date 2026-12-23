@@ -167,6 +167,7 @@ class DownloadTask:
             accept_ranges=bool(row.get("accept_ranges")),
             added_time=float(row.get("added_time") or 0.0),
             error_message=str(row.get("error_message") or ""),
+            error_code=str(row.get("error_code") or ""),
             progress_percent=float(row.get("progress_percent") or 0.0),
             downloaded=int(row.get("downloaded") or 0),
             total=int(row.get("total") or 0),

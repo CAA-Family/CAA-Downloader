@@ -19,6 +19,7 @@ import json
 import mimetypes
 import os
 import random
+import re
 import shutil
 import sys
 import threading
@@ -39,6 +40,7 @@ from caa_downloader.utils import (
     parse_content_disposition,
     redact_url_secrets,
     sanitize_filename,
+    fit_filename,
     unique_filepath,
 )
 
@@ -318,6 +320,34 @@ def _is_strong_etag(etag: str) -> bool:
     return bool(e) and not e.lower().startswith("w/")
 
 
+def _remote_file_changed(status: int, headers, total: int, etag: str, last_mod: str) -> bool:
+    """
+    True when a response explicitly contradicts the size / ETag / Last-Modified of the bytes already on disk.
+    Missing validators are treated as "unknown" (not changed), because many servers omit them.
+    """
+    r_total = _parse_total_from_content_range(headers.get("content-range") or "")
+    if status == 200:
+        cl = headers.get("content-length") or ""
+        r_total = int(cl) if cl.isdigit() else 0
+    if total > 0 and r_total > 0 and r_total != total:
+        return True
+    r_etag = (headers.get("etag") or "").strip()
+    if etag and r_etag:
+        return re.sub(r"^[Ww]/", "", etag) != re.sub(r"^[Ww]/", "", r_etag)
+    r_last_mod = (headers.get("last-modified") or "").strip()
+    return bool(last_mod and r_last_mod and r_last_mod != last_mod)
+
+
+def _may_forward_credentials(url: str, final_url: str) -> bool:
+    """Same rule httpx applies to redirects: same origin, or a plain http -> https upgrade of the same host."""
+    ports = {"http": 80, "https": 443}
+    a, b = httpx.URL(url), httpx.URL(final_url)
+    a_port, b_port = a.port or ports.get(a.scheme), b.port or ports.get(b.scheme)
+    if a.host != b.host:
+        return False
+    return (a.scheme, a_port) == (b.scheme, b_port) or (a.scheme, a_port, b.scheme, b_port) == ("http", 80, "https", 443)
+
+
 def _try_mark_windows_sparse(file_obj) -> bool:
     """
     Mark a newly created Windows NTFS file as sparse (`FSCTL_SET_SPARSE`) before `truncate(total)`.
@@ -384,6 +414,7 @@ class HttpSegmentedWorker(BaseDownloadWorker):
     MIN_SPLIT_REMAINING = 128 * 1024      # dynamic work-stealing threshold
     SEGMENT_MAX_RETRIES = 6
     SINGLE_MAX_RETRIES = 4
+    STOP_GRACE = 1.0                      # seconds a paused / canceled run may take before it is cut off
     SEGMENT_SAVE_INTERVAL = 1.5           # seconds between periodic segment DB flushes
 
     def __init__(
@@ -406,6 +437,8 @@ class HttpSegmentedWorker(BaseDownloadWorker):
         existing_segments: Optional[List[Dict[str, Any]]] = None,
         expected_etag: str = "",
         expected_last_modified: str = "",
+        expected_total: int = 0,
+        preferred_filename: str = "",
         rate_limiter: Optional[CompositeRateLimiter] = None,
         host_limiter: Optional[HostConnectionLimiter] = None,
         allow_media_fallback: bool = False,
@@ -430,10 +463,20 @@ class HttpSegmentedWorker(BaseDownloadWorker):
         self.existing_segments = list(existing_segments or [])
         self.expected_etag = (expected_etag or "").strip()
         self.expected_last_modified = (expected_last_modified or "").strip()
+        self.preferred_filename = (preferred_filename or "").strip()
+        self._new_destination = ("", "")
+        self.expected_total = max(0, int(expected_total or 0))
         self.rate_limiter = rate_limiter
         self.host_limiter = host_limiter
         self.allow_media_fallback = allow_media_fallback
         self.on_segments_persist = on_segments_persist
+        self._reserved_part = ""  # .part created by _resolve_paths and not reported to the manager yet
+
+    def set_destination(self, folder: str = "", filename: str = ""):
+        """Change where the file goes while it is downloading; used when the finished .part is moved into place."""
+        with _PATH_RESERVE_LOCK:
+            old = self._new_destination
+            self._new_destination = (folder or old[0], filename or old[1])
 
     def _stopped(self) -> bool:
         return self.cancel_event.is_set() or self.pause_event.is_set()
@@ -483,13 +526,57 @@ class HttpSegmentedWorker(BaseDownloadWorker):
                 return True
             await asyncio.sleep(min(0.05, rem))
 
-    @staticmethod
-    def _finalize_move(part_path: str, final_path: str):
-        os.makedirs(os.path.dirname(os.path.abspath(final_path)), exist_ok=True)
+    def _finalize_move(self, part_path: str, final_path: str) -> str:
+        """
+        Move the finished .part into place and return the path really used.
+        Unless the policy is "overwrite", a file that appeared at the destination meanwhile is kept
+        and the download gets a new unique name.
+        """
+        with _PATH_RESERVE_LOCK:
+            new_dir, new_name = self._new_destination
+        final_path = os.path.join(new_dir or os.path.dirname(os.path.abspath(final_path)),
+                                  new_name or os.path.basename(final_path))
+        final_dir = os.path.dirname(os.path.abspath(final_path))
+        os.makedirs(final_dir, exist_ok=True)
+        if self.conflict_policy == "overwrite":
+            try:
+                os.replace(part_path, final_path)
+            except OSError:
+                shutil.move(part_path, final_path)
+            return final_path
+
+        wanted = os.path.basename(final_path)
+        for attempt in range(20):
+            if os.path.exists(final_path):
+                final_path = unique_filepath(final_dir, wanted, extra_dirs=[os.path.dirname(part_path)])
+            try:
+                os.rename(part_path, final_path)  # on Windows this never replaces an existing file
+                break
+            except FileExistsError:
+                if attempt == 19:
+                    raise
+            except OSError:
+                shutil.move(part_path, final_path)  # e.g. temp folder on another drive
+                break
+        if os.path.basename(final_path) != wanted:
+            log.info("Task %s destination was taken meanwhile; saved under a new name", self.task_id[:8])
+            self.sig_meta.emit(self.task_id, {
+                "title": os.path.basename(final_path), "is_playlist": False, "n_entries": 1,
+            })
+        return final_path
+
+    def _report_part(self, part_path: str):
+        self._reserved_part = ""  # the manager knows the file from now on and reuses it
+        self.sig_file.emit(self.task_id, part_path)
+
+    def _drop_unused_reservation(self):
+        """Remove the empty .part of a run that failed before using it; otherwise the next try is named "f (1)"."""
+        path, self._reserved_part = self._reserved_part, ""
         try:
-            os.replace(part_path, final_path)
+            if path and os.path.getsize(path) == 0:
+                os.remove(path)
         except OSError:
-            shutil.move(part_path, final_path)
+            pass
 
     def _check_disk_space(self, target_dir: str, needed_bytes: int) -> bool:
         if needed_bytes <= 0:
@@ -512,12 +599,17 @@ class HttpSegmentedWorker(BaseDownloadWorker):
             base_name = os.path.basename(part_path[:-5])
             final_dir = self.download_dir
             os.makedirs(final_dir, exist_ok=True)
+            stem, ext = os.path.splitext(fname)
+            if self.preferred_filename and not re.fullmatch(
+                    re.escape(stem) + r"( \(\d+\))?" + re.escape(ext), base_name, re.I):
+                base_name = fname  # renamed by the user after this .part was created
             final_path = os.path.join(final_dir, base_name)
             return final_path, part_path, False
 
         os.makedirs(self.download_dir, exist_ok=True)
         part_dir = self.temp_dir if (self.temp_dir and os.path.isdir(self.temp_dir)) else self.download_dir
         os.makedirs(part_dir, exist_ok=True)
+        fname = fit_filename(fname, self.download_dir, part_dir)
 
         with _PATH_RESERVE_LOCK:
             candidate = os.path.join(self.download_dir, fname)
@@ -537,6 +629,7 @@ class HttpSegmentedWorker(BaseDownloadWorker):
                 try:
                     fd = os.open(part_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
                     os.close(fd)
+                    self._reserved_part = part_path
                     break
                 except FileExistsError:
                     cand_name = f"{stem} ({idx}){ext}"
@@ -676,6 +769,8 @@ class HttpSegmentedWorker(BaseDownloadWorker):
         n_conns: int,
     ):
         segments, resuming = self._build_or_restore_segments(total, n_conns, part_path, etag, last_mod)
+        # From here on .part holds this version; an HTTP/1.1 fallback run must check against it
+        self.expected_etag, self.expected_last_modified, self.expected_total = etag, last_mod, total
         already_done = sum(s.downloaded for s in segments)
         part_dir = os.path.dirname(os.path.abspath(part_path))
         final_dir = os.path.dirname(os.path.abspath(final_path))
@@ -698,7 +793,7 @@ class HttpSegmentedWorker(BaseDownloadWorker):
                 if not self._check_disk_space(final_dir, total):
                     raise _UserError("Not enough free disk space")
 
-        self.sig_file.emit(self.task_id, part_path)
+        self._report_part(part_path)
 
         fo = open(part_path, "r+b")
         write_exec = concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix="caa_disk")
@@ -716,8 +811,9 @@ class HttpSegmentedWorker(BaseDownloadWorker):
             fo.write(payload)
 
         def persist_segments_now():
+            snap = [s.to_dict() for s in segments]
+            self.existing_segments = snap  # lets an HTTP/1.1 fallback run continue from here
             if self.on_segments_persist:
-                snap = [s.to_dict() for s in segments]
                 try:
                     self.on_segments_persist(self.task_id, snap)
                 except Exception:
@@ -829,6 +925,13 @@ class HttpSegmentedWorker(BaseDownloadWorker):
                     try:
                         async with client.stream("GET", final_url, headers=req_headers) as resp:
                             status = resp.status_code
+                            if status in (200, 206) and _remote_file_changed(
+                                status, resp.headers, total, etag, last_mod
+                            ):
+                                # Never mix bytes of two file versions: discard the .part and restart from zero
+                                log.warning("Task %s remote file changed; restarting from zero", self.task_id[:8])
+                                fallback_flag[0] = True
+                                return
                             if status == 200 and (start_off > 0 or (start_off == 0 and end_off < total - 1)):
                                 if sent_if_range:
                                     if use_if_range[0]:
@@ -1026,6 +1129,9 @@ class HttpSegmentedWorker(BaseDownloadWorker):
         workers = [asyncio.create_task(worker_loop()) for _ in range(n_conns)]
         try:
             await asyncio.gather(*workers)
+        except asyncio.CancelledError:
+            if not self._stopped():
+                raise  # otherwise a silent server was cut off by _run_until_stopped: save the position below
         finally:
             rep_task.cancel()
             try:
@@ -1075,7 +1181,7 @@ class HttpSegmentedWorker(BaseDownloadWorker):
             persist_segments_now()
             raise httpx.RemoteProtocolError(f"Incomplete segmented download: {dl_total} of {total} bytes")
 
-        self._finalize_move(part_path, final_path)
+        final_path = self._finalize_move(part_path, final_path)
         if self.on_segments_persist:
             try:
                 self.on_segments_persist(self.task_id, [])
@@ -1104,7 +1210,16 @@ class HttpSegmentedWorker(BaseDownloadWorker):
         part_path: str,
         known_total: int,
         accept_ranges: bool,
+        etag: str = "",
+        last_mod: str = "",
     ):
+        # Identity of the file version the bytes in .part belong to
+        src_etag = self.expected_etag or etag
+        src_last_mod = self.expected_last_modified or last_mod
+        src_total = self.expected_total or known_total
+        self.expected_etag, self.expected_last_modified, self.expected_total = src_etag, src_last_mod, src_total
+        use_if_range = True
+        start_fresh = False
         attempt = 0
         while attempt < self.SINGLE_MAX_RETRIES:
             attempt += 1
@@ -1116,7 +1231,7 @@ class HttpSegmentedWorker(BaseDownloadWorker):
 
             resume_offset = 0
             # Guard: never treat a pre-allocated sparse/segmented .part file as sequentially downloaded!
-            if accept_ranges and part_path and os.path.isfile(part_path):
+            if accept_ranges and not start_fresh and part_path and os.path.isfile(part_path):
                 if self.existing_segments or _is_windows_sparse_file(part_path):
                     try:
                         os.remove(part_path)
@@ -1129,8 +1244,12 @@ class HttpSegmentedWorker(BaseDownloadWorker):
                         resume_offset = 0
 
             req_headers = {}
+            sent_if_range = False
             if resume_offset > 0:
                 req_headers["Range"] = f"bytes={resume_offset}-"
+                if use_if_range and _is_strong_etag(src_etag):
+                    req_headers["If-Range"] = src_etag
+                    sent_if_range = True
 
             bytes_this_attempt = 0
             slot_acquired = False
@@ -1145,10 +1264,23 @@ class HttpSegmentedWorker(BaseDownloadWorker):
             try:
                 async with client.stream("GET", final_url, headers=req_headers) as resp:
                     status = resp.status_code
+                    changed = resume_offset > 0 and _remote_file_changed(
+                        status, resp.headers, src_total, src_etag, src_last_mod
+                    )
+                    if status == 206 and changed:
+                        log.warning("Task %s remote file changed; restarting from zero", self.task_id[:8])
+                        start_fresh = True
+                        attempt -= 1
+                        continue
+                    if status == 200 and sent_if_range and not changed:
+                        # Quirky server: file is unchanged but If-Range is not supported; retry plain Range
+                        use_if_range = False
+                        attempt -= 1
+                        continue
                     if status == 416 and resume_offset > 0:
                         srv_tot = _parse_total_from_content_range(resp.headers.get("content-range", ""))
-                        if srv_tot == resume_offset and not self.existing_segments:
-                            self._finalize_move(part_path, final_path)
+                        if srv_tot == resume_offset and not changed and not self.existing_segments:
+                            final_path = self._finalize_move(part_path, final_path)
                             self.sig_done.emit(self.task_id, final_path)
                             return
                         try:
@@ -1185,12 +1317,27 @@ class HttpSegmentedWorker(BaseDownloadWorker):
                         open_mode = "wb"
                         downloaded = 0
                         cl = resp.headers.get("content-length", "")
-                        total = int(cl) if cl.isdigit() else known_total
+                        total = int(cl) if cl.isdigit() else (0 if changed else known_total)
+                        start_fresh = False
+                        src_total = total
+                        src_etag = (resp.headers.get("etag") or "").strip()
+                        src_last_mod = (resp.headers.get("last-modified") or "").strip()
+                        self.expected_etag, self.expected_last_modified = src_etag, src_last_mod
+                        self.expected_total = src_total
+                        if (src_etag and src_etag != etag) or (src_last_mod and src_last_mod != last_mod):
+                            # File changed after the probe: persist the validators of what is really being saved
+                            self.sig_meta.emit(self.task_id, {
+                                "title": os.path.basename(final_path),
+                                "is_playlist": False,
+                                "n_entries": 1,
+                                "etag": src_etag,
+                                "last_modified": src_last_mod,
+                            })
 
                     if total > 0 and not self._check_disk_space(os.path.dirname(part_path), max(0, total - downloaded)):
                         raise _UserError("Not enough free disk space")
 
-                    self.sig_file.emit(self.task_id, part_path)
+                    self._report_part(part_path)
                     last_emit = time.monotonic()
                     win_start = last_emit
                     win_bytes = 0
@@ -1261,7 +1408,7 @@ class HttpSegmentedWorker(BaseDownloadWorker):
                             f"Incomplete transfer: received {downloaded} of {total} bytes"
                         )
 
-                    self._finalize_move(part_path, final_path)
+                    final_path = self._finalize_move(part_path, final_path)
                     final_size = os.path.getsize(final_path)
                     self.sig_progress.emit(self.task_id, {
                         "status": "finished",
@@ -1302,6 +1449,23 @@ class HttpSegmentedWorker(BaseDownloadWorker):
                     self.host_limiter.release(final_url, task_id=self.task_id)
                     slot_acquired = False
 
+    async def _run_until_stopped(self):
+        """A server that went silent must not delay pause / cancel until the read timeout."""
+        main = asyncio.ensure_future(self._run_async())
+        stopped_at = 0.0
+        while not main.done():
+            await asyncio.wait({main}, timeout=0.2)
+            if self._stopped() and not main.done():
+                stopped_at = stopped_at or time.monotonic()
+                if time.monotonic() - stopped_at >= self.STOP_GRACE:
+                    main.cancel()
+                    break
+        try:
+            await main
+        except asyncio.CancelledError:
+            if self.cancel_event.is_set():
+                self.sig_error.emit(self.task_id, "canceled")
+
     async def _run_async(self, *, use_http2: Optional[bool] = None):
         n_conns = max(1, min(self.max_connections, self.per_host_limit))
         eff_h2 = is_http2_available() if use_http2 is None else bool(use_http2)
@@ -1313,6 +1477,10 @@ class HttpSegmentedWorker(BaseDownloadWorker):
                     return
                 if self.pause_event.is_set():
                     return
+                if not _may_forward_credentials(self.url, final_url):
+                    # Data requests go straight to final_url: never hand the user's login to another origin
+                    for h in ("Authorization", "Cookie", "Proxy-Authorization"):
+                        client.headers.pop(h, None)
 
                 if self.allow_media_fallback and decide_engine(final_url, mime, cd) == "media":
                     log.info("Probe saw media/HTML (%s) for %s -> routing to media engine", mime, redact_url_secrets(self.url))
@@ -1320,6 +1488,11 @@ class HttpSegmentedWorker(BaseDownloadWorker):
                     return
 
                 fname = resolve_http_filename(self.url, final_url, cd, mime)
+                if self.preferred_filename:
+                    server_ext = os.path.splitext(fname)[1]
+                    fname = sanitize_filename(self.preferred_filename, fallback=fname)
+                    if not os.path.splitext(fname)[1]:
+                        fname += server_ext
                 final_path, part_path, skip_existing = self._resolve_paths(fname)
                 proto_lbl = "HTTP/2" if eff_h2 else "HTTP/1.1"
                 self.sig_log.emit(
@@ -1364,6 +1537,9 @@ class HttpSegmentedWorker(BaseDownloadWorker):
                     "digest": digest,
                 })
 
+                # An HTTP/1.1 fallback run must continue this .part instead of reserving another name
+                self.existing_temp_file = part_path
+
                 use_segmented = accept_ranges and total >= self.MIN_SEGMENT_TOTAL and (n_conns > 1 or bool(self.existing_segments))
                 if use_segmented:
                     try:
@@ -1382,7 +1558,7 @@ class HttpSegmentedWorker(BaseDownloadWorker):
                         if self.on_segments_persist:
                             self.on_segments_persist(self.task_id, [])
 
-                await self._download_single_stream(client, final_url, final_path, part_path, total, accept_ranges)
+                await self._download_single_stream(client, final_url, final_path, part_path, total, accept_ranges, etag, last_mod)
         except httpx.ProtocolError as pe:
             if eff_h2 and not self._stopped():
                 log.info("Task %s HTTP/2 protocol issue (%s); retrying over HTTP/1.1", self.task_id[:8], pe)
@@ -1401,7 +1577,10 @@ class HttpSegmentedWorker(BaseDownloadWorker):
             self.sig_error.emit(self.task_id, FTP_UNSUPPORTED_ERROR)
             return
         try:
-            asyncio.run(self._run_async())
+            try:
+                asyncio.run(self._run_until_stopped())
+            finally:
+                self._drop_unused_reservation()
         except (_HardHttpError, _UserError) as e:
             if self.cancel_event.is_set():
                 self.sig_error.emit(self.task_id, "canceled")

@@ -93,26 +93,49 @@
     } catch (_e) {}
   }
 
+  // Which keys mean "let the browser download" and "force CAA"; both can be changed in the popup
+  const KEY_HELD = { Alt: (e) => e.altKey, Control: (e) => e.ctrlKey, Shift: (e) => e.shiftKey, "": () => false };
+  let bypassKey = "Alt";
+  let forceKey = "Control";
+  function applyKeys(cfg) {
+    if (cfg.bypassKey in KEY_HELD) bypassKey = cfg.bypassKey;
+    if (cfg.forceKey in KEY_HELD) forceKey = cfg.forceKey;
+  }
+  try {
+    const defaults = { bypassKey, forceKey };
+    if (globalThis.browser && globalThis.browser.runtime) {
+      Promise.resolve(api.storage.local.get(defaults)).then((r) => applyKeys(r || {})).catch(() => {});
+    } else {
+      api.storage.local.get(defaults, (r) => applyKeys(r || {}));
+    }
+    api.storage.onChanged.addListener((changes, area) => {
+      if (area !== "local") return;
+      const next = {};
+      for (const k of ["bypassKey", "forceKey"]) if (changes[k]) next[k] = changes[k].newValue;
+      applyKeys(next);
+    });
+  } catch (_e) {}
+
+  function onPointer(e) {
+    const bypass = KEY_HELD[bypassKey](e);
+    if (bypass) notifyAlt(true, true);
+    if (!bypass && KEY_HELD[forceKey](e)) notifyCtrl(true, true);
+  }
+
   window.addEventListener("keydown", (e) => {
-    if (e.key === "Alt") notifyAlt(true);
-    if (e.key === "Control") notifyCtrl(true);
+    if (e.key === bypassKey) notifyAlt(true);
+    if (e.key === forceKey) notifyCtrl(true);
   }, true);
   window.addEventListener("keyup", (e) => {
-    if (e.key === "Alt") notifyAlt(false);
-    if (e.key === "Control") notifyCtrl(false);
+    if (e.key === bypassKey) notifyAlt(false);
+    if (e.key === forceKey) notifyCtrl(false);
   }, true);
   window.addEventListener("blur", () => {
     notifyAlt(false);
     notifyCtrl(false);
   }, true);
-  window.addEventListener("mousedown", (e) => {
-    if (e.altKey) notifyAlt(true, true);
-    if (e.ctrlKey && !e.altKey) notifyCtrl(true, true);
-  }, true);
-  window.addEventListener("click", (e) => {
-    if (e.altKey) notifyAlt(true, true);
-    if (e.ctrlKey && !e.altKey) notifyCtrl(true, true);
-  }, true);
+  window.addEventListener("mousedown", onPointer, true);
+  window.addEventListener("click", onPointer, true);
 
   function collectPageLinks(mode) {
     const out = [];

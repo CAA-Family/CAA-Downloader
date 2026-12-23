@@ -6,13 +6,13 @@
 
 **دانلودمنیجر مدرن، سریع و چنداتصالی — در دو نسخهٔ اوپن‌سورس لایت (MIT) و نسخهٔ کامل محافظت‌شده (رایگان).**
 
-[![Platform](https://img.shields.io/badge/Windows-Available%20(v2.3.0)-0D9488?style=for-the-badge)](https://github.com/CAA-Family/CAA-Downloader/releases/tag/v2.3.0)
+[![Platform](https://img.shields.io/badge/Windows-Available%20(v2.6.0)-0D9488?style=for-the-badge)](https://github.com/CAA-Family/CAA-Downloader/releases/tag/v2.6.0)
 [![Linux & macOS](https://img.shields.io/badge/Linux%20%26%20macOS-Coming%20Soon-64748B?style=for-the-badge)](https://github.com/CAA-Family/CAA-Downloader/releases)
 [![Lite License](https://img.shields.io/badge/Lite%20Edition-Open%20Source%20(MIT)-10B981?style=for-the-badge)](lite/)
 [![Full Edition](https://img.shields.io/badge/Full%20Edition-Native%20Protected%20(Free)-6366F1?style=for-the-badge)](https://github.com/CAA-Family/CAA-Downloader/releases/latest)
 [![Telegram](https://img.shields.io/badge/Telegram-@CAA__Family-26A5E4?style=for-the-badge&logo=telegram&logoColor=white)](https://t.me/CAA_Family)
 
-[⬇️ دانلود نسخه v2.3.0](https://github.com/CAA-Family/CAA-Downloader/releases/latest) · [📋 تغییرات نسخه](CHANGELOG.md) · [📂 سورس نسخهٔ لایت](lite/) · [📢 کانال تلگرام](https://t.me/CAA_Family) · [👤 ارتباط با توسعه‌دهنده](https://t.me/CAA_Light) · [🌐 کل آدرس‌های ما](https://tg.moein-light.cv)
+[⬇️ دانلود نسخه v2.6.0](https://github.com/CAA-Family/CAA-Downloader/releases/latest) · [📋 تغییرات نسخه](CHANGELOG.md) · [📂 سورس نسخهٔ لایت](lite/) · [📢 کانال تلگرام](https://t.me/CAA_Family) · [👤 ارتباط با توسعه‌دهنده](https://t.me/CAA_Light) · [🌐 کل آدرس‌های ما](https://tg.moein-light.cv)
 
 </div>
 
@@ -20,21 +20,22 @@
 
 <div dir="rtl">
 
-## ✨ تازه‌های نسخهٔ `v2.3.0`
+## ✨ تازه‌های نسخهٔ `v2.6.0`
 
-- **موتور پوسته (۵ پوستهٔ ساختاری × ۱۷ تم رنگی = ۸۵ ترکیب زنده):** تغییر زندهٔ ساختار رابط کاربری (*CAA Modern*، *Classic Manager*، *Pixel Material*، *Minimal Flow* و *Cyberpunk HUD*) و تم رنگی بدون قطع دانلود فعال — همراه با **حالت حلزونی (Snail Mode)** و پشتیبانی کامل ۴ زبانه (فارسی RTL، انگلیسی، ترکی، آذربایجانی).
-- **۶۷٪ ویجت کمتر و استارتاپ بسیار سریع:** بازطراحی با **Lazy Imports** (ایمپورت سرد حدود ۲۲ میلی‌ثانیه) و **Lazy Skin Mounting** (ساخت تنها درخت ویجت پوستهٔ فعال بدون نشت حافظه).
-- **حس بومی ویندوز ۱۱:** نوار پیشرفت تجمیعی روی آیکون Taskbar (وضعیت‌های فعال، متوقف و خطا) + اعلانات تعاملی Windows Toast با دکمه‌های **باز کردن فایل** و **نمایش در پوشه**.
-- **امنیت و موتور شبکهٔ ارتقایافته:** رمزنگاری اسرار روی دیسک (رمز عبور پروکسی، توکن RPC و کوکی‌های نشست)، جداسازی تردهای SQLite WAL، پشتیبانی **HTTP/2** (`h2`)، محدودکنندهٔ سراسری اتصال به ازای هر دامنه، Retry هوشمند (Exponential Backoff + Jitter + `Retry-After`) و رفع کامل باگ ماندن روی `Queued`.
-- **ارتقای پنجرهٔ انتخاب کیفیت و افزونهٔ مرورگر:** برش زمانی ویدیو (Clip Trimming)، پشتیبانی SponsorBlock، انتخاب فرمت `MP4`/`MKV`، چپترها و پیش‌نمایش بندانگشتی (Thumbnail) + **مینی‌داشبورد زنده در Popup افزونه**، دانلود گروهی لینک‌های انتخاب‌شده یا کل صفحه و کلید اجباری `Ctrl` در کنار بایپس `Alt`.
-- **تایید خودکار هش و استخراج `.tar.*`:** پشتیبانی `SHA-512` و `CRC32` (در کنار `MD5`/`SHA-1`/`SHA-256`) با تشخیص خودکار از کلیپ‌بورد و هدر `Digest` سرور، و استخراج خودکار `.zip`، `.7z`، `.rar`، `.tar.gz`، `.tgz`، `.tar.xz` و `.tar.bz2` بدون تایم‌اوت ثابت.
+- **کنترل سرعت و حجم:** سرعت بر اساس ساعت روز، سقف حجم ساعتی، روزانه یا ماهانه، تنظیمات جدا برای هر سایت و آمار محلی.
+- **دانلودهای پایدارتر:** صبر کردن تا برگشتن شبکه، وصل شدن دوبارهٔ دانلود گیرکرده، خطاهای خوانا و قاطی نشدن نسخهٔ قدیم و جدید فایل.
+- **انتخاب قبل از دانلود:** انتخاب لینک‌های صفحه، دیدن محتوای فایل ZIP و جست‌وجو با فیلتر، مثل `status:error size:>1gb`.
+- **پروژه‌های Site Grabber:** الگوی آدرس، محدودیت حجم، ورود ذخیره‌شده و همگام‌سازی دوره‌ای فایل‌های تازه یا تغییرکرده.
+- **بعد از دانلود:** آرشیو چندبخشی، تبدیل به MP4 / MKV / MP3 / M4A، برچسب، تغییر نام و جابه‌جایی، و بازگرداندن مورد حذف‌شده.
+- **برای همه:** کار با کیبورد و صفحه‌خوان، رنگ‌های خواناتر، حالت کنتراست بالا، تم دلخواه و خط فرمان.
+- **رفع باگ‌های زیاد،** از جمله اینکه کوکی و رمز بعد از ریدایرکت به هاست دیگر فرستاده نمی‌شود. فهرست کامل در [تغییرات نسخه](CHANGELOG.md) است؛ همهٔ قابلیت‌ها در لایت نیستند.
 
 ---
 
 ## 📦 دو نسخه در یک مخزن (اوپن‌سورس و کلوزسورس)
 
 > - **نسخهٔ لایت — CAA Downloader Lite (اوپن‌سورس با مجوز MIT):** کل سورس‌کد در پوشهٔ [`lite/`](lite/) همین مخزن منتشر شده و شامل موتور چنداتصالی HTTP/2، دیتابیس SQLite، نوار پیشرفت Taskbar، ۲ تم مدرن و **افزونهٔ مرورگر ۱۰۰٪ اوپن‌سورس** است.
-> - **نسخهٔ کامل — CAA Downloader Full (باینری محافظت‌شده — رایگان):** در صفحهٔ [Releases](https://github.com/CAA-Family/CAA-Downloader/releases) به‌صورت نصاب (`CAA_Downloader_v2.3.0_Windows_Setup.exe`) و نسخهٔ پرتابل (`CAA_Downloader_v2.3.0_Windows_Portable.zip`) عرضه می‌شود (**نسخه‌های بومی لینوکس و مک به‌زودی اضافه می‌شوند**).
+> - **نسخهٔ کامل — CAA Downloader Full (باینری محافظت‌شده — رایگان):** در صفحهٔ [Releases](https://github.com/CAA-Family/CAA-Downloader/releases) به‌صورت نصاب (`CAA_Downloader_v2.6.0_Windows_Setup.exe`) و نسخهٔ پرتابل (`CAA_Downloader_v2.6.0_Windows_Portable.zip`) عرضه می‌شود (**نسخه‌های بومی لینوکس و مک به‌زودی اضافه می‌شوند**).
 
 | قابلیت | نسخهٔ لایت *(Open Source · MIT)* | نسخهٔ کامل *(محافظت‌شده · رایگان)* |
 | :--- | :---: | :---: |
@@ -58,18 +59,19 @@
 
 ## 🚀 راهنمای نصب و اجرا
 
-### ویندوز ۱۰ و ۱۱ (۶۴ بیتی) — آمادهٔ دانلود (`v2.3.0`)
-فایل‌ها را از صفحهٔ **[GitHub Releases (`v2.3.0`)](https://github.com/CAA-Family/CAA-Downloader/releases/tag/v2.3.0)** دریافت کنید:
-- **نصاب ویندوز (پیشنهادی):** `CAA_Downloader_v2.3.0_Windows_Setup.exe` (`89.9 MB`) — نصب بدون نیاز به دسترسی ادمین (Per-User) یا سراسری، با ۴ زبان و اتصال خودکار به مرورگرها.
-- **نسخهٔ پرتابل (بدون نصب):** `CAA_Downloader_v2.3.0_Windows_Portable.zip` (`117.1 MB`) — استخراج و اجرا (`portable.flag` تنظیمات را در پوشهٔ `./data` نگه می‌دارد).
-- **افزونهٔ مرورگر:** `CAA_Browser_Extension_v2.3.0.zip` — قابل نصب در Chrome، Edge، Brave، Opera، Vivaldi و Firefox؛ سپس در **تنظیمات ← پروکسی و شبکه** گزینهٔ اتصال خودکار مرورگر را فعال کنید.
+### ویندوز ۱۰ و ۱۱ (۶۴ بیتی) — آمادهٔ دانلود (`v2.6.0`)
+فایل‌ها را از صفحهٔ **[GitHub Releases (`v2.6.0`)](https://github.com/CAA-Family/CAA-Downloader/releases/tag/v2.6.0)** دریافت کنید:
+- **نصاب ویندوز (پیشنهادی):** `CAA_Downloader_v2.6.0_Windows_Setup.exe` (`92.8 MB`) — نصب بدون نیاز به دسترسی ادمین (Per-User) یا سراسری، با ۴ زبان و اتصال خودکار به مرورگرها.
+- **نسخهٔ پرتابل (بدون نصب):** `CAA_Downloader_v2.6.0_Windows_Portable.zip` (`122.4 MB`) — استخراج و اجرا (`portable.flag` تنظیمات را در پوشهٔ `./data` نگه می‌دارد).
+- **نصاب نسخهٔ لایت:** `CAA_Downloader_Lite_Setup.exe` (`30.6 MB`) — نسخهٔ اوپن‌سورس.
+- **افزونهٔ مرورگر:** `CAA_Browser_Extension_v2.6.0_manual.zip` (Firefox: `CAA_Browser_Extension_v2.6.0_firefox.zip`) — قابل نصب در Chrome، Edge، Brave، Opera، Vivaldi و Firefox؛ سپس در **تنظیمات ← پروکسی و شبکه** گزینهٔ اتصال خودکار مرورگر را فعال کنید.
 - **بررسی اصالت فایل (`SHA256SUMS.txt`):**
   ```powershell
-  Get-FileHash .\CAA_Downloader_v2.3.0_Windows_Setup.exe -Algorithm SHA256
+  Get-FileHash .\CAA_Downloader_v2.6.0_Windows_Setup.exe -Algorithm SHA256
   ```
 
 ### لینوکس (`x64`) و مک (`Apple Silicon`) — *به‌زودی (Coming Soon)*
-- بسته‌های بومی محافظت‌شدهٔ لینوکس (`.tar.gz`) و مک (`.dmg`) آماده شده‌اند و به‌زودی به همین ریلیز `v2.3.0` اضافه می‌شوند.
+- بسته‌های بومی محافظت‌شدهٔ لینوکس (`.tar.gz`) و مک (`.dmg`) آماده شده‌اند و در یک ریلیز بعدی اضافه می‌شوند.
 - تا آن زمان می‌توانید نسخهٔ اوپن‌سورس **لایت (`lite/`)** را مستقیم از سورس روی ویندوز، لینوکس و مک اجرا کنید:
 
 ```bash

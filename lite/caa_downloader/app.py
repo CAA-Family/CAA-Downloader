@@ -98,7 +98,13 @@ def _make_single_instance_server_cls():
                     break
                 try:
                     conn.settimeout(2.0)
-                    raw = conn.recv(4096).split(b"\n", 1)[0].decode("utf-8", errors="ignore").strip()
+                    buf = b""
+                    while b"\n" not in buf and len(buf) < 65536:
+                        chunk = conn.recv(8192)
+                        if not chunk:
+                            break
+                        buf += chunk
+                    raw = buf.split(b"\n", 1)[0].decode("utf-8", errors="ignore").strip()
                     obj = json.loads(raw) if raw else {}
                     if isinstance(obj, dict) and hmac.compare_digest(self._token, str(obj.get("token") or "")):
                         conn.sendall(b"OK\n")
@@ -112,7 +118,12 @@ def _make_single_instance_server_cls():
                         pass
 
         def _on_payload(self, msg: str):
-            if (msg or "").strip() == "SHOW":
+            if (msg or "").startswith("CLI "):
+                from caa_downloader.integrations.cli import apply_request, decode_request
+                req = decode_request(msg)
+                if req is not None:
+                    apply_request(self._win, req)
+            elif (msg or "").strip() == "SHOW":
                 self._win.showNormal()
                 self._win.raise_()
                 self._win.activateWindow()
@@ -211,8 +222,16 @@ def main() -> int:
     if setup_rc is not None:
         return setup_rc
 
-    start_bg = "--background" in args
-    if _notify_existing_instance(payload="BACKGROUND" if start_bg else "SHOW"):
+    from caa_downloader.integrations.cli import apply_request, encode_request, is_cli_call, parse_cli
+    cli_req = None
+    if is_cli_call(args):
+        cli_req, cli_err = parse_cli(args)
+        if cli_err:
+            print(f"{APP_NAME}: {cli_err}", file=sys.stderr or open(os.devnull, "w"))
+            return 2
+    start_bg = "--background" in args or cli_req is not None
+    payload = encode_request(cli_req) if cli_req is not None else ("BACKGROUND" if start_bg else "SHOW")
+    if _notify_existing_instance(payload=payload):
         return 0
 
     from PySide6 import QtCore, QtWidgets
@@ -220,7 +239,9 @@ def main() -> int:
     from caa_downloader.storage.config import ConfigManager
     from caa_downloader.ui.dialogs.startup import LanguageDialog
     from caa_downloader.ui.main_window import MainWindow
+    from caa_downloader.ui import accessibility
     from caa_downloader.ui.theme import apply_app_theme
+    from caa_downloader.ui.update_flow import remember_version
 
     setup_logging()
     enable_crash_handler()
@@ -230,6 +251,9 @@ def main() -> int:
     app.setOrganizationName(APP_ORG)
 
     cfg = ConfigManager()
+    remember_version(cfg)
+    accessibility.install(app)
+    accessibility.set_high_contrast(cfg.settings.high_contrast)
     apply_app_theme(cfg.settings.theme)
 
     if cfg.first_run:
@@ -248,4 +272,6 @@ def main() -> int:
         win.hide()
     else:
         win.show()
+    if cli_req is not None:
+        QtCore.QTimer.singleShot(200, lambda: apply_request(win, cli_req))
     return app.exec()

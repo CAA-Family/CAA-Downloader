@@ -33,12 +33,25 @@ def app_dir() -> str:
     return exe_dir()
 
 
+def appimage_path() -> Optional[str]:
+    """The .AppImage file this process was started from; the folder it runs in disappears when it ends."""
+    path, mounted = os.environ.get("APPIMAGE", ""), os.environ.get("APPDIR", "")
+    if not is_frozen() or not path or not mounted or not os.path.isfile(path):
+        return None
+    # both variables are inherited by programs that some other AppImage starts
+    inside = os.path.abspath(sys.executable).startswith(os.path.join(os.path.abspath(mounted), ""))
+    return os.path.abspath(path) if inside else None
+
+
 def main_executable() -> str:
     """
     Resolve the primary GUI executable path when frozen (`CAA Downloader.exe` on Windows,
     `CAA Downloader` on Linux/macOS), even when invoked from the companion `caa_native_host` helper.
     """
     if is_frozen():
+        image = appimage_path()
+        if image:
+            return image
         cur = os.path.abspath(sys.executable)
         main_name = "CAA Downloader Lite.exe" if sys.platform.startswith("win") else "CAA Downloader Lite"
         if os.path.basename(cur).lower() != main_name.lower():
@@ -53,7 +66,7 @@ def native_host_executable() -> Optional[str]:
     """Locate the compiled console-subsystem `caa_native_host` helper next to the frozen app.
     Never resolves inside ephemeral `_MEIPASS` temp directories because browser manifests persist paths.
     """
-    if not is_frozen():
+    if not is_frozen() or appimage_path():
         return None
     nh_name = "caa_native_host.exe" if sys.platform.startswith("win") else "caa_native_host"
     cand = os.path.join(exe_dir(), nh_name)
