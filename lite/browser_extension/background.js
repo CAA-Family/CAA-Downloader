@@ -226,15 +226,18 @@ function isInterceptionPaused(cfg, pageUrl, now = Date.now()) {
 }
 
 
-async function getCookieHeader(url) {
-  try {
-    if (!api.cookies || typeof api.cookies.getAll !== "function") return "";
-    const list = await new Promise((resolve) => {
-      if (IS_BROWSER_PROMISE_API) {
-        Promise.resolve(api.cookies.getAll({ url })).then((r) => resolve(r || [])).catch(() => resolve([]));
+function getCookies(filter) {
+  return new Promise((resolve) => {
+    try {
+      if (!api.cookies || typeof api.cookies.getAll !== "function") {
+        resolve([]);
         return;
       }
-      const maybe = api.cookies.getAll({ url }, (res) => {
+      if (IS_BROWSER_PROMISE_API) {
+        Promise.resolve(api.cookies.getAll(filter)).then((r) => resolve(r || [])).catch(() => resolve([]));
+        return;
+      }
+      const maybe = api.cookies.getAll(filter, (res) => {
         if (api.runtime && api.runtime.lastError) {
           resolve([]);
           return;
@@ -244,13 +247,17 @@ async function getCookieHeader(url) {
       if (maybe && typeof maybe.then === "function") {
         maybe.then((r) => resolve(r || [])).catch(() => resolve([]));
       }
-    });
-    if (!Array.isArray(list) || list.length === 0) return "";
-    return list.map((c) => `${c.name}=${c.value}`).join("; ");
-  } catch (_e) {
-    return "";
-  }
+    } catch (_e) {
+      resolve([]);
+    }
+  });
 }
+
+async function getCookieHeader(url) {
+  const list = await getCookies({ url });
+  return Array.isArray(list) ? list.map((c) => `${c.name}=${c.value}`).join("; ") : "";
+}
+
 
 // ==================== Zero-Config Native Messaging Bridge ====================
 function sendNative(msg) {

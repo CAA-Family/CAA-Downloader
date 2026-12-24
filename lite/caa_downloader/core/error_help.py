@@ -34,6 +34,9 @@ _HELP: Dict[str, Tuple[str, str, str]] = {
                 tr("Check your connection or proxy, then try again."), "retry"),
     "ssl": (tr("A secure connection could not be made."),
             tr("Check the date and time of this computer and your proxy or VPN."), "retry"),
+    "cookies": (tr("The cookies of the browser could not be read"),
+                tr("Chrome and Edge do not let other programs read their cookies. Use the browser extension, Firefox or a cookies file."),
+                "retry"),
     "disk": (tr("There is not enough free disk space."),
              tr("Free some space or choose another folder, then resume."), "folder"),
     "html_page": (tr("The server sent a web page instead of the file."),
@@ -61,6 +64,8 @@ def classify_error(message: str, code: str = "") -> str:
             return status
         return "404" if status == "410" else ("5xx" if status.startswith("5") else "")
     low = msg.lower()
+    if low.startswith("the cookies of the browser could not be read"):
+        return "cookies"
     if "disk space" in low or "no space left" in low or "errno 28" in low:
         return "disk"
     if "certificate" in low or "ssl" in low:

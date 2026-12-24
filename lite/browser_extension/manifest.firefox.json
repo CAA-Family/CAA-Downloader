@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "CAA Downloader Integration",
   "short_name": "CAA Downloader",
-  "version": "2.6.0",
+  "version": "2.6.1",
   "description": "Browser integration for CAA Downloader: intercepts downloads automatically, detects web videos, and launches CAA Downloader when needed.",
   "browser_specific_settings": {
     "gecko": {

@@ -6,19 +6,27 @@
 
 **Sürətli, müasir və çoxbağlantılı yükləmə meneceri — Açıq Mənbəli Lite Versiyası (MIT) və Yerli Qorumalı Full Versiya (Pulsuz).**
 
-[![Platform](https://img.shields.io/badge/Windows-Available%20(v2.6.0)-0D9488?style=for-the-badge)](https://github.com/CAA-Family/CAA-Downloader/releases/tag/v2.6.0)
+[![Platform](https://img.shields.io/badge/Windows-Available%20(v2.6.1)-0D9488?style=for-the-badge)](https://github.com/CAA-Family/CAA-Downloader/releases/tag/v2.6.1)
 [![Linux & macOS](https://img.shields.io/badge/Linux%20%26%20macOS-Available%20(v2.6.0)-0D9488?style=for-the-badge)](https://github.com/CAA-Family/CAA-Downloader/releases/tag/v2.6.0)
 [![Lite License](https://img.shields.io/badge/Lite%20Edition-Open%20Source%20(MIT)-10B981?style=for-the-badge)](lite/)
 [![Full Edition](https://img.shields.io/badge/Full%20Edition-Native%20Protected%20(Free)-6366F1?style=for-the-badge)](https://github.com/CAA-Family/CAA-Downloader/releases/latest)
 [![Telegram](https://img.shields.io/badge/Telegram-@CAA__Family-26A5E4?style=for-the-badge&logo=telegram&logoColor=white)](https://t.me/CAA_Family)
 
-[⬇️ v2.6.0 Yüklə](https://github.com/CAA-Family/CAA-Downloader/releases/latest) · [📋 Dəyişikliklər](CHANGELOG.md) · [📂 Açıq Mənbəli Lite Kodu](lite/) · [📢 Telegram Kanalı](https://t.me/CAA_Family) · [👤 Tərtibatçı](https://t.me/CAA_Light) · [🌐 Bütün Keçidlər](https://tg.moein-light.cv)
+[⬇️ v2.6.1 Yüklə](https://github.com/CAA-Family/CAA-Downloader/releases/latest) · [📋 Dəyişikliklər](CHANGELOG.md) · [📂 Açıq Mənbəli Lite Kodu](lite/) · [📢 Telegram Kanalı](https://t.me/CAA_Family) · [👤 Tərtibatçı](https://t.me/CAA_Light) · [🌐 Bütün Keçidlər](https://tg.moein-light.cv)
 
 </div>
 
 ---
 
-## ✨ `v2.6.0` Yenilikləri
+## ✨ `v2.6.1` Yenilikləri
+
+- **YouTube brauzer kukiləri oxunmasa da işləyir;** lazım olsa, onları brauzer əlavəsi çatdırır.
+- **Ləğv yükləməni həqiqətən dayandırır** və xəta bildirişləri məhduddur.
+- **X düyməsi proqramı sistem panelində saxlayır;** brauzer linkləri yalnız öz kiçik pəncərəsini açır.
+- **Səs və altyazı seçimi:** dəstəklənən yayım saytlarından yükləmədən əvvəl.
+- **Çökmələr aradan qaldırıldı:** yeniləmə, arxiv açma, çevirmə və yoxlamadan sonra.
+
+### `v2.6` ilə gələnlər
 
 - **Sürət və trafik nəzarəti:** günün saatına görə sürət, saatlıq, günlük və ya aylıq trafik limiti, hər sayt üçün ayarlar və yerli statistika.
 - **Daha dayanıqlı yükləmələr:** şəbəkə qayıdana qədər gözləmə, ilişib qalan bağlantıların yenilənməsi və aydın xəta mesajları.
@@ -51,12 +59,12 @@
 
 ## 🚀 Quraşdırma
 
-### Windows 10 / 11 (64-bit) — Hazır (`v2.6.0`)
-**[GitHub Releases (`v2.6.0`)](https://github.com/CAA-Family/CAA-Downloader/releases/tag/v2.6.0)** səhifəsindən yükləyin:
-- **Quraşdırıcı (Tövsiyə olunur):** `CAA_Downloader_v2.6.0_Windows_Setup.exe` (`92.8 MB`)
-- **Portativ (Portable):** `CAA_Downloader_v2.6.0_Windows_Portable.zip` (`122.4 MB`)
-- **Lite quraşdırıcısı:** `CAA_Downloader_Lite_Setup.exe` (`30.6 MB`) — açıq mənbəli versiya.
-- **Brauzer Əlavəsi:** `CAA_Browser_Extension_v2.6.0_manual.zip` (Firefox: `CAA_Browser_Extension_v2.6.0_firefox.zip`) + bütövlük yoxlaması üçün `SHA256SUMS.txt`
+### Windows 10 / 11 (64-bit) — Hazır (`v2.6.1`)
+**[GitHub Releases (`v2.6.1`)](https://github.com/CAA-Family/CAA-Downloader/releases/tag/v2.6.1)** səhifəsindən yükləyin:
+- **Quraşdırıcı (Tövsiyə olunur):** `CAA_Downloader_v2.6.1_Windows_Setup.exe` (`93.0 MB`)
+- **Portativ (Portable):** `CAA_Downloader_v2.6.1_Windows_Portable.zip` (`122.7 MB`)
+- **Lite quraşdırıcısı:** `CAA_Downloader_Lite_Setup.exe` (`30.7 MB`) — açıq mənbəli versiya.
+- **Brauzer Əlavəsi:** `CAA_Browser_Extension_v2.6.1_manual.zip` (Firefox: `CAA_Browser_Extension_v2.6.1_firefox.zip`) + bütövlük yoxlaması üçün `SHA256SUMS.txt`
 
 ### Linux (x64) & macOS (Apple Silicon) — Hazır (`v2.6.0`)
 - **Linux, tək fayl:** `CAA_Downloader_v2.6.0_Linux_x64.AppImage` (`95.4 MB`) — `chmod +x` ilə icra icazəsi verin və açın.

@@ -229,7 +229,7 @@ def main() -> int:
         if cli_err:
             print(f"{APP_NAME}: {cli_err}", file=sys.stderr or open(os.devnull, "w"))
             return 2
-    start_bg = "--background" in args or cli_req is not None
+    start_bg = cli_req is not None or any(a in args for a in ("--background", "--minimized", "--tray"))
     payload = encode_request(cli_req) if cli_req is not None else ("BACKGROUND" if start_bg else "SHOW")
     if _notify_existing_instance(payload=payload):
         return 0
@@ -268,9 +268,9 @@ def main() -> int:
     win = MainWindow(cfg, cfg.settings.language)
     win._instance_server = _make_single_instance_server_cls()(win)
     win._instance_server.start()
-    if start_bg or ("--minimized" in args):
-        win.hide()
-    else:
+    win.enable_background_mode(app)
+    tray_ok = QtWidgets.QSystemTrayIcon.isSystemTrayAvailable() or sys.platform == "win32"
+    if not start_bg or not tray_ok:  # started by hand, or there is no tray to open it from
         win.show()
     if cli_req is not None:
         QtCore.QTimer.singleShot(200, lambda: apply_request(win, cli_req))

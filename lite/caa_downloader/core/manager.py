@@ -246,7 +246,11 @@ class DownloadManager(ReliabilityMixin, QtCore.QObject):
             self._wake_concurrency_timer()
             self.sig_task_updated.emit(task_id)
 
+    def is_retry_pending(self, _task_id: str) -> bool:
+        return False  # this edition does not repeat failed downloads by itself
+
     def cancel_task(self, task_id: str):
+        self._net_wait.pop(task_id, None)
         self._manual_run_ids.discard(task_id)
         if task_id in self._cancel_events:
             self._cancel_events[task_id].set()
@@ -617,10 +621,10 @@ class DownloadManager(ReliabilityMixin, QtCore.QObject):
             tk = self.tasks.get(tid)
             if not tk:
                 return
-            if pause_ev.is_set():
-                tk.status = TaskStatus.PAUSED
-            elif msg == "canceled" or cancel_ev.is_set():
+            if msg == "canceled" or cancel_ev.is_set():
                 tk.status = TaskStatus.CANCELED
+            elif pause_ev.is_set():
+                tk.status = TaskStatus.PAUSED
             elif not network_checked and self._wait_for_network(tk, msg, lambda: on_error(tid, msg, True)):
                 return
             else:

@@ -26,6 +26,7 @@ MENU_PROVIDERS: list = []
 class _Hub(QtCore.QObject):
     """Carries menu choices of any row widget to the main window."""
     sig_action = QtCore.Signal(str, str)    # action, task id
+    can_cancel = staticmethod(lambda _task_id: False)  # the main window tells which failed downloads try again
 
 
 hub = _Hub()
@@ -52,6 +53,8 @@ def add_extra_actions(menu: QtWidgets.QMenu, task, tr: Callable[[str], str]) -> 
             add(*entry)
     add(tr("Copy Selected Links"), "copy_links")
     if task.status == TaskStatus.ERROR:
+        if hub.can_cancel(task.id):
+            add(tr("Stop Trying Again"), "cancel")
         add(tr("Copy Error Report"), "report")
 
 
@@ -166,6 +169,7 @@ class TaskExtrasMixin:
         QtGui.QShortcut(QtGui.QKeySequence("Ctrl+Shift+C"), self, activated=self.copy_selected_links)
         self._undo_bar = UndoBar(self, self.tr, self._undo_removed)
         hub.sig_action.connect(self._on_task_extra_action)
+        hub.can_cancel = self.mgr.is_retry_pending
         self.mgr.sig_network_waiting.connect(self._on_network_waiting)
         self.mgr.sig_file_moved.connect(self._on_task_file_moved)
 
@@ -270,6 +274,8 @@ class TaskExtrasMixin:
                 QtWidgets.QApplication.clipboard().setText(task.url)
             else:
                 self.copy_selected_links()
+        elif action == "cancel":
+            self.mgr.cancel_task(task_id)
         elif action == "report":
             QtWidgets.QApplication.clipboard().setText(build_error_report(task, APP_NAME, APP_VERSION))
         elif hasattr(self, "run_full_action"):

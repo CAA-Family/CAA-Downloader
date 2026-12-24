@@ -2,6 +2,28 @@
 
 All notable changes to **CAA Downloader** are documented in this file.
 
+## [2.6.1] — 2026-12-24
+
+Fixes for problems found in daily use of 2.6.0 on Windows.
+
+### Fixed in both editions
+- **X keeps the program in the system tray.** Only *Exit* (tray icon or menu) ends it. Without a tray, X still exits.
+- **Started by hand, the window is shown.** Only `--minimized`, `--tray` and the Windows autostart entry begin in the tray.
+- **Links from the browser open only their own small window.** The main window is neither raised nor needed.
+- **Crash after an update download:** the program could end by itself when a background thread was deleted too early.
+- A second *Check for Updates* did nothing, and closing the window afterwards could fail.
+
+### Fixed in the Full edition
+- **YouTube:** unreadable browser cookies no longer stop a download. Chrome and Edge do not let other programs read
+  their cookies on Windows; the extension installed from CAA Settings can deliver the YouTube cookies instead.
+- **Cancel really ends a download**, including waiting automatic retries, reading of the page and late answers.
+- **Error notifications are limited:** one after the last automatic try, at most three per minute.
+- The same early thread deletion after extraction, antivirus scan, checksum, conversion and Site Grabber sync.
+- A crash when the program ended right after a conversion, extraction or check.
+
+### New in the Full edition
+- **Choose audio tracks and subtitles** before downloads from supported streaming sites; the main audio can be left out.
+
 ## [2.6.0] — 2026-12-23
 
 Contains everything that was planned for 2.4 and 2.5.

@@ -28,6 +28,7 @@ from caa_downloader.integrations.rpc_server import LocalRpcServer
 from caa_downloader.paths import ensure_dir, find_resource
 from caa_downloader.storage.config import ConfigManager
 from caa_downloader.storage.logger import get_logger
+from caa_downloader.ui.background_mode import BackgroundModeMixin
 from caa_downloader.ui.dialogs.add_url import AddUrlDialog
 from caa_downloader.ui.dialogs.download_info import DownloadInfoDialog
 from caa_downloader.ui.dialogs.settings import SettingsDialog
@@ -45,7 +46,7 @@ from caa_downloader.utils import format_bytes, format_speed, looks_like_url, nor
 log = get_logger("ui.main_window")
 
 
-class MainWindow(TaskExtrasMixin, UpdateFlowMixin, QtWidgets.QMainWindow):
+class MainWindow(BackgroundModeMixin, TaskExtrasMixin, UpdateFlowMixin, QtWidgets.QMainWindow):
     _sig_disk_space_ready = QtCore.Signal(str)
 
     def __init__(self, cfg: ConfigManager, lang: str):
@@ -86,7 +87,7 @@ class MainWindow(TaskExtrasMixin, UpdateFlowMixin, QtWidgets.QMainWindow):
         self.setWindowIcon(icon)
 
     def _setup_tray(self):
-        self.tray = QtWidgets.QSystemTrayIcon(self.windowIcon(), self)
+        self._tray = QtWidgets.QSystemTrayIcon(self.windowIcon(), self)
         menu = QtWidgets.QMenu()
         menu.addAction(self.tr.tr("Show"), self._restore_window)
         menu.addAction(self.tr.tr("Add URL"), self.open_add_dialog)
@@ -94,10 +95,11 @@ class MainWindow(TaskExtrasMixin, UpdateFlowMixin, QtWidgets.QMainWindow):
         menu.addAction(self.tr.tr("Check for Updates"), lambda: self.check_for_updates(manual=True))
         if self.can_go_back():
             menu.addAction(self.tr.tr("Go Back to the Previous Version"), self.go_back_a_version)
-        menu.addAction(self.tr.tr("Quit"), self._quit_app)
-        self.tray.setContextMenu(menu)
-        self.tray.activated.connect(lambda r: self._restore_window() if r == QtWidgets.QSystemTrayIcon.DoubleClick else None)
-        self.tray.show()
+        menu.addAction(self.tr.tr("Exit"), self.quit_application)
+        self._tray_menu = menu  # setContextMenu does not take ownership
+        self._tray.setContextMenu(menu)
+        self._tray.activated.connect(lambda r: self._restore_window() if r == QtWidgets.QSystemTrayIcon.DoubleClick else None)
+        self._tray.show()
 
     def _restore_window(self):
         self.showNormal()
@@ -105,9 +107,8 @@ class MainWindow(TaskExtrasMixin, UpdateFlowMixin, QtWidgets.QMainWindow):
         self.activateWindow()
 
     def quit_application(self):
-        self._quit_app()
-
-    def _quit_app(self):
+        """Really exit; closing the window only hides it in the tray."""
+        self._quitting = True
         self.close()
         app = QtWidgets.QApplication.instance()
         if app is not None:
@@ -150,6 +151,7 @@ class MainWindow(TaskExtrasMixin, UpdateFlowMixin, QtWidgets.QMainWindow):
             ("clear-done", tr("Clear Done"), tr("Delete completed"), self.mgr.clear_completed, None),
             ("gear", tr("Settings"), tr("Settings"), self.open_settings, None),
             ("info", tr("About"), tr("About"), self._open_about, None),
+            ("stop", tr("Exit"), tr("Exit"), self.quit_application, None),
         ):
             b = make_labeled_tool_button(ic, lbl, tip, color=col)
             b.clicked.connect(cb)
@@ -348,14 +350,29 @@ class MainWindow(TaskExtrasMixin, UpdateFlowMixin, QtWidgets.QMainWindow):
         items = list(req.get("items") or [])
         if len(items) > 1:
             from caa_downloader.ui.dialogs.link_picker import LinkPickerDialog
-            self._restore_window()
-            dlg = LinkPickerDialog(items, self.tr, self)
-            try:
-                items = dlg.selected_items() if dlg.exec() else []
-            finally:
-                dlg.deleteLater()
-        if items:
-            self._on_rpc_batch_request(dict(req, items=items))
+            dlg = LinkPickerDialog(items, self.tr, None)
+            dlg.accepted.connect(lambda: self._on_rpc_batch_request(dict(req, items=dlg.selected_items())))
+            dlg.finished.connect(dlg.deleteLater)
+            self._show_mini(dlg)
+        elif items:
+            self._on_rpc_batch_request(req)
+
+    def _show_mini(self, dlg: QtWidgets.QDialog):
+        """A window of its own: no parent, so it stays when the main window is closed, which is not raised either."""
+        dlg.setWindowFlags(
+            QtCore.Qt.Window
+            | QtCore.Qt.WindowTitleHint
+            | QtCore.Qt.WindowSystemMenuHint
+            | QtCore.Qt.WindowMinimizeButtonHint
+            | QtCore.Qt.WindowCloseButtonHint
+        )
+        self._standalone_dialogs.add(dlg)
+        dlg.finished.connect(lambda _r=0, d=dlg: self._standalone_dialogs.discard(d))
+        blocked = QtWidgets.QApplication.activeModalWidget() is not None  # e.g. Settings is open
+        dlg.setWindowModality(QtCore.Qt.ApplicationModal if blocked else QtCore.Qt.NonModal)
+        dlg.show()
+        dlg.raise_()
+        dlg.activateWindow()
 
     def _on_rpc_batch_request(self, req: dict):
         items = list(req.get("items") or [])
@@ -397,7 +414,7 @@ class MainWindow(TaskExtrasMixin, UpdateFlowMixin, QtWidgets.QMainWindow):
                 referer=headers.get("Referer", ""),
                 extra_headers=headers,
                 filename=filename,
-                standalone=not self.isVisible(),
+                standalone=True,
             )
 
     def _load_existing(self):
@@ -488,7 +505,7 @@ class MainWindow(TaskExtrasMixin, UpdateFlowMixin, QtWidgets.QMainWindow):
             self.remove_task_with_undo(tid)
 
     def open_cli_link(self, url: str, name: str = ""):
-        self.open_add_dialog(url, filename=name, standalone=not self.isVisible())
+        self.open_add_dialog(url, filename=name, standalone=True)
 
     def open_add_dialog(
         self,
@@ -502,42 +519,36 @@ class MainWindow(TaskExtrasMixin, UpdateFlowMixin, QtWidgets.QMainWindow):
         if not initial_url:
             clip = QtWidgets.QApplication.clipboard().text().strip()
             initial_url = clip if (clip and looks_like_url(clip) and "\n" not in clip) else ""
-        dlg = AddUrlDialog(self.cfg, self.tr, None if standalone else self, mgr=self.mgr) if standalone else self.add_dlg
-        if standalone:
-            dlg.setWindowFlags(
-                QtCore.Qt.Window
-                | QtCore.Qt.WindowTitleHint
-                | QtCore.Qt.WindowSystemMenuHint
-                | QtCore.Qt.WindowMinimizeButtonHint
-                | QtCore.Qt.WindowCloseButtonHint
-            )
-            self._standalone_dialogs.add(dlg)
+        dlg = AddUrlDialog(self.cfg, self.tr, None, mgr=self.mgr) if standalone else self.add_dlg
         dlg.reset_for_open(initial_url, referer=referer, extra_headers=extra_headers, filename=filename)
-        try:
-            if dlg.exec():
-                u = dlg.url()
-                if looks_like_url(u):
-                    probed = dlg.probed_info()
-                    rate = dlg.spin_rate.value()
-                    tid = self.mgr.add_task(
-                        u,
-                        rate_limit_kbps=rate if rate > 0 else None,
-                        save_dir=dlg.save_dir(),
-                        title=(filename or (probed.filename if probed else "")),
-                        total=(probed.total if probed else 0),
-                        custom_headers=dlg.custom_headers() or None,
-                        max_connections=dlg.spin_connections.value(),
-                        paused=not dlg.start_immediately,
-                        immediate=bool(dlg.start_immediately),
-                    )
-                    if dlg.start_immediately and tid:
-                        self.open_task_info(tid, standalone=standalone or not self.isVisible())
-        finally:
-            if standalone:
-                self._standalone_dialogs.discard(dlg)
-                dlg.deleteLater()
+        if standalone:
+            dlg.accepted.connect(lambda: self._add_from_dialog(dlg, filename))
+            dlg.finished.connect(dlg.deleteLater)
+            self._show_mini(dlg)
+        elif dlg.exec():
+            self._add_from_dialog(dlg, filename)
 
-    def open_task_info(self, tid: str, *, standalone: Optional[bool] = None):
+    def _add_from_dialog(self, dlg: AddUrlDialog, filename: str = ""):
+        u = dlg.url()
+        if not looks_like_url(u):
+            return
+        probed = dlg.probed_info()
+        rate = dlg.spin_rate.value()
+        tid = self.mgr.add_task(
+            u,
+            rate_limit_kbps=rate if rate > 0 else None,
+            save_dir=dlg.save_dir(),
+            title=(filename or (probed.filename if probed else "")),
+            total=(probed.total if probed else 0),
+            custom_headers=dlg.custom_headers() or None,
+            max_connections=dlg.spin_connections.value(),
+            paused=not dlg.start_immediately,
+            immediate=bool(dlg.start_immediately),
+        )
+        if dlg.start_immediately and tid:
+            self.open_task_info(tid)
+
+    def open_task_info(self, tid: str):
         existing = self._open_info_dialogs.get(tid)
         if existing is not None:
             try:
@@ -548,19 +559,9 @@ class MainWindow(TaskExtrasMixin, UpdateFlowMixin, QtWidgets.QMainWindow):
             except RuntimeError:
                 pass
             self._open_info_dialogs.pop(tid, None)
-        use_standalone = (not self.isVisible()) if standalone is None else bool(standalone)
-        dlg = DownloadInfoDialog(self.mgr, tid, self.tr, None if use_standalone else self)
-        if use_standalone:
-            dlg.setWindowFlags(
-                QtCore.Qt.Window
-                | QtCore.Qt.WindowTitleHint
-                | QtCore.Qt.WindowSystemMenuHint
-                | QtCore.Qt.WindowMinimizeButtonHint
-                | QtCore.Qt.WindowCloseButtonHint
-            )
+        dlg = DownloadInfoDialog(self.mgr, tid, self.tr, None)
         dlg.setAttribute(QtCore.Qt.WA_DeleteOnClose, True)
         self._open_info_dialogs[tid] = dlg
-        self._standalone_dialogs.add(dlg)
 
         def _cleanup(_r=None, k=tid, d=dlg):
             if self._open_info_dialogs.get(k) is d:
@@ -569,9 +570,7 @@ class MainWindow(TaskExtrasMixin, UpdateFlowMixin, QtWidgets.QMainWindow):
 
         dlg.finished.connect(_cleanup)
         dlg.destroyed.connect(_cleanup)
-        dlg.show()
-        dlg.raise_()
-        dlg.activateWindow()
+        self._show_mini(dlg)
 
     def open_settings(self):
         prev_lang = self.cfg.settings.language
@@ -691,7 +690,7 @@ class MainWindow(TaskExtrasMixin, UpdateFlowMixin, QtWidgets.QMainWindow):
                         filepath=task.filepath or "",
                         open_file_label=self.tr.tr("Open File"),
                         show_folder_label=self.tr.tr("Show in Folder"),
-                        on_fallback=lambda: self.tray.showMessage(
+                        on_fallback=lambda: self._tray.showMessage(
                             self.tr.tr("Download finished"), name, QtWidgets.QSystemTrayIcon.Information, 3000
                         ),
                     )
@@ -730,6 +729,13 @@ class MainWindow(TaskExtrasMixin, UpdateFlowMixin, QtWidgets.QMainWindow):
             self.mgr.refresh_task_url(tid, new_url.strip(), validate=True)
 
     def closeEvent(self, e):
+        if self.stays_in_tray():
+            e.ignore()
+            self.hide_to_tray()
+            return
+        if self._closing:
+            super().closeEvent(e)
+            return
         self._closing = True
         w = self._update_worker
         if w is not None and w.isRunning():

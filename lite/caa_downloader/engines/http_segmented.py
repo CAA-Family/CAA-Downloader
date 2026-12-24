@@ -152,11 +152,6 @@ class ProbeResult:
 
 def _extract_http_digest(headers) -> str:
     return ""
-    try:
-        from caa_downloader.tools.hasher import parse_http_digest_header
-        return parse_http_digest_header(d_hdr, rd_hdr)
-    except Exception:
-        return ""
 
 
 def resolve_http_filename(url: str, final_url: str, content_disp: str, mime: str) -> str:

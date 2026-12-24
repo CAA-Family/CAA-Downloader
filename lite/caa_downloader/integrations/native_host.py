@@ -732,6 +732,7 @@ def handle_native_request(
             return {"ok": True, "accepted": True, "mode": "native"}
         return {"ok": False, "status": st3, "error": str(d3.get("error") or "CAA Downloader rejected the request")}
 
+
     if action == "batch_download":
         if not rpc_enabled:
             return {"ok": False, "error": "Browser integration is disabled in settings"}

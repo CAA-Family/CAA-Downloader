@@ -38,6 +38,7 @@ class Settings:
     conflict_policy: str = "rename"       # rename | overwrite | skip
     clipboard_watch: bool = False
     notify: bool = True
+    tray_hint_shown: bool = False
     proxy_mode: str = "system"            # system | custom | browser | none
     proxy_protocol: str = "http"
     proxy_host: str = ""

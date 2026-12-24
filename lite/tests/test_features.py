@@ -150,6 +150,35 @@ class TestWindowFeatures(unittest.TestCase):
         self.assertTrue(app_mod._notify_existing_instance(cli.encode_request(req), key))
         self.assertTrue(self.pump(lambda: len(self.win.mgr.tasks) == 60, 10))
 
+    def test_x_hides_the_window_and_exit_ends_the_program(self):
+        win = self.win
+        with patch.object(QtWidgets.QSystemTrayIcon, "isSystemTrayAvailable", return_value=True),                 patch.object(win._tray, "isVisible", return_value=True):
+            win.keep_in_tray = True
+            win.show()
+            tid = win.mgr.add_task("http://127.0.0.1:9/x.bin", paused=True)
+            win.open_task_info(tid)
+            info = win._open_info_dialogs[tid]
+            self.assertIsNone(info.parent())
+            self.assertFalse(win.close())
+            self.assertFalse(win.isVisible() or win._closing)
+            self.assertTrue(info.isVisible())
+            with patch.object(QtWidgets.QApplication, "quit"):
+                win.quit_application()
+            self.assertTrue(win._closing)
+
+    def test_browser_link_opens_only_its_own_window(self):
+        from caa_downloader.ui.dialogs.add_url import AddUrlDialog
+        for visible in (False, True):
+            self.win.setVisible(visible)
+            self.win._recent_rpc_ts.clear()
+            self.win._on_rpc_request({"url": "http://127.0.0.1:9/a.zip", "filename": "a.zip"})
+            dlg = next(d for d in self.win._standalone_dialogs if isinstance(d, AddUrlDialog))
+            self.assertIsNone(dlg.parent())
+            self.assertFalse(dlg.isModal())
+            self.assertEqual(self.win.isVisible(), visible)
+            dlg.reject()
+            self.assertFalse(self.win._standalone_dialogs)
+
     def test_link_picker_for_several_links(self):
         from caa_downloader.ui.dialogs import link_picker
         items = [{"url": f"http://127.0.0.1:9/{n}", "filename": n} for n in ("a.zip", "b.zip", "c.zip")]
@@ -161,8 +190,11 @@ class TestWindowFeatures(unittest.TestCase):
             return 1 if take else 0
 
         for take, count in ((2, 2), (0, 2)):
-            with patch.object(link_picker.LinkPickerDialog, "exec", lambda d, n=take: choose(d, n)):
-                self.win._on_rpc_batch({"items": items})
+            self.win._on_rpc_batch({"items": items})
+            dlg = next(d for d in self.win._standalone_dialogs if isinstance(d, link_picker.LinkPickerDialog))
+            self.assertIsNone(dlg.parent())
+            self.assertFalse(self.win.isVisible())
+            dlg.accept() if choose(dlg, take) else dlg.reject()
             self.assertEqual(len(self.win.mgr.tasks), count)
         self.win._on_rpc_batch({"items": items[2:]})  # one link: no question
         self.assertEqual((shown, len(self.win.mgr.tasks)), ([3, 3], 3))

@@ -42,8 +42,13 @@ class UpdateFlowMixin:
         w = UpdateCheckWorker(proxy=proxy or None, trust_env=trust_env, manual=manual, parent=self)
         self._update_worker = w
         w.sig_result.connect(lambda info: self._on_update_info(info, manual))
-        w.finished.connect(lambda wk=w: wk.deleteLater())
+        w.finished.connect(lambda: self._forget_update_worker(w))
         w.start()
+
+    def _forget_update_worker(self, w):
+        if self._update_worker is w:
+            self._update_worker = None
+        w.deleteLater()  # only after it has finished: Qt aborts the program when a running thread is deleted
 
     def _on_update_info(self, info, manual: bool):
         if getattr(self, "_closing", False):
@@ -93,8 +98,6 @@ class UpdateFlowMixin:
         def done(path: str, error: str):
             canceled = w.cancel.is_set()
             dlg.deleteLater()
-            w.deleteLater()
-            self._update_worker = None
             if canceled:
                 return
             if error:
@@ -109,6 +112,7 @@ class UpdateFlowMixin:
 
         w.sig_progress.connect(dlg.setValue)
         w.sig_done.connect(done)
+        w.finished.connect(lambda: self._forget_update_worker(w))
         dlg.canceled.connect(w.cancel.set)
         w.start()
 
