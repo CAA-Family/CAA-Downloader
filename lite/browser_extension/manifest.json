@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "CAA Downloader Integration",
   "short_name": "CAA Downloader",
-  "version": "2.6.1",
+  "version": "2.6.2",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAzJajWuA0MNAPycUynY7RcSIFXOwcYsWvSw37OVdIalh0kZp40RJWCeU2CrqjeGNPFAVwedcc48ny+9k745F4EjB2VH2a5cyXxACwDnhn6nzTTULNZTDLqIkCch1fRxvZESXpU5/aYVgveZGEUcEq04CW5SE12I+uI03kLnyqDtu1+DDwUQiGHpCno07lfbu7WOo9mgUVChDHP0QnMgRPBfSPOHlVxkVWq1eTvPFyQo6uvrctHe9ogFwoGNg3e6+Ufid9vErCMex4Y4r23QEPznnKWovyCSVQeriv/2zADmk6cNiM6L1Vj2qfmloVGwqXgdJod92uVr7iJPhAFT8c7QIDAQAB",
   "description": "Browser integration for CAA Downloader: intercepts downloads automatically, detects web videos, and launches CAA Downloader when needed.",
   "icons": {

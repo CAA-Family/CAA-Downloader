@@ -6,19 +6,28 @@
 
 **A fast, modern multi-connection download manager — available as an Open-Source Lite Edition (MIT) and a feature-packed Native-Protected Full Edition (Free).**
 
-[![Platform](https://img.shields.io/badge/Windows-Available%20(v2.6.1)-0D9488?style=for-the-badge)](https://github.com/CAA-Family/CAA-Downloader/releases/tag/v2.6.1)
+[![Platform](https://img.shields.io/badge/Windows-Available%20(v2.6.2)-0D9488?style=for-the-badge)](https://github.com/CAA-Family/CAA-Downloader/releases/tag/v2.6.2)
 [![Linux & macOS](https://img.shields.io/badge/Linux%20%26%20macOS-Available%20(v2.6.0)-0D9488?style=for-the-badge)](https://github.com/CAA-Family/CAA-Downloader/releases/tag/v2.6.0)
 [![Lite License](https://img.shields.io/badge/Lite%20Edition-Open%20Source%20(MIT)-10B981?style=for-the-badge)](lite/)
 [![Full Edition](https://img.shields.io/badge/Full%20Edition-Native%20Protected%20(Free)-6366F1?style=for-the-badge)](https://github.com/CAA-Family/CAA-Downloader/releases/latest)
 [![Telegram](https://img.shields.io/badge/Telegram-@CAA__Family-26A5E4?style=for-the-badge&logo=telegram&logoColor=white)](https://t.me/CAA_Family)
 
-[⬇️ Download v2.6.1](https://github.com/CAA-Family/CAA-Downloader/releases/latest) · [📋 Changelog](CHANGELOG.md) · [📂 Open-Source Lite Code](lite/) · [📢 Telegram Channel](https://t.me/CAA_Family) · [👤 Contact Developer](https://t.me/CAA_Light) · [🌐 All Links](https://tg.moein-light.cv)
+[⬇️ Download v2.6.2](https://github.com/CAA-Family/CAA-Downloader/releases/latest) · [📋 Changelog](CHANGELOG.md) · [📂 Open-Source Lite Code](lite/) · [📢 Telegram Channel](https://t.me/CAA_Family) · [👤 Contact Developer](https://t.me/CAA_Light) · [🌐 All Links](https://tg.moein-light.cv)
 
 </div>
 
 ---
 
-## ✨ What's New in `v2.6.1`
+## ✨ What's New in `v2.6.2`
+
+A fix release for the Full edition on Windows:
+
+- **A file name you type is kept** instead of the name from the server.
+- **The audio-only buttons work** (MP3, M4A, OPUS).
+- **Filimo downloads start** after you choose audio tracks and subtitles.
+- **The proxy fields follow the chosen mode** in the settings, and a checksum typed by hand is noticed.
+
+### From `v2.6.1`
 
 - **YouTube works without readable browser cookies;** the browser extension can deliver them.
 - **Cancel really ends a download,** and error notifications are limited.
@@ -41,7 +50,7 @@
 ## 📦 Two Editions — One Repository
 
 > - **CAA Downloader Lite (Open Source — MIT License):** Full source code is published openly in [`lite/`](lite/), including the multi-connection HTTP/2 engine, SQLite WAL storage, Windows 11 Taskbar/Toast shell, 2 modern themes, and the **100% open-source Browser Extension & Native Messaging Host**.
-> - **CAA Downloader Full (Native-Protected Closed Source — Free Binary Release):** Distributed on [Releases](https://github.com/CAA-Family/CAA-Downloader/releases) as `CAA_Downloader_v2.6.1_Windows_Setup.exe` and `CAA_Downloader_v2.6.1_Windows_Portable.zip` for Windows; the Linux and macOS packages are in [`v2.6.0`](https://github.com/CAA-Family/CAA-Downloader/releases/tag/v2.6.0).
+> - **CAA Downloader Full (Native-Protected Closed Source — Free Binary Release):** Distributed on [Releases](https://github.com/CAA-Family/CAA-Downloader/releases) as `CAA_Downloader_v2.6.2_Windows_Setup.exe` and `CAA_Downloader_v2.6.2_Windows_Portable.zip` for Windows; the Linux and macOS packages are in [`v2.6.0`](https://github.com/CAA-Family/CAA-Downloader/releases/tag/v2.6.0).
 
 | Feature | CAA Downloader Lite *(Open Source · MIT)* | CAA Downloader Full *(Native Protected · Free)* |
 | :--- | :---: | :---: |
@@ -66,15 +75,15 @@
 
 ## 🚀 Installation
 
-### Windows 10 / 11 (64-bit) — Available Now (`v2.6.1`)
-Download from **[GitHub Releases (`v2.6.1`)](https://github.com/CAA-Family/CAA-Downloader/releases/tag/v2.6.1)**:
-- **Installer (Recommended):** `CAA_Downloader_v2.6.1_Windows_Setup.exe` (`93.0 MB`) — Per-User (no admin required) or All-Users install, 4 installer languages, optional auto-browser connection.
-- **Portable:** `CAA_Downloader_v2.6.1_Windows_Portable.zip` (`122.7 MB`) — extract anywhere and run `CAA Downloader.exe` (`portable.flag` keeps config inside `./data`).
+### Windows 10 / 11 (64-bit) — Available Now (`v2.6.2`)
+Download from **[GitHub Releases (`v2.6.2`)](https://github.com/CAA-Family/CAA-Downloader/releases/tag/v2.6.2)**:
+- **Installer (Recommended):** `CAA_Downloader_v2.6.2_Windows_Setup.exe` (`93.0 MB`) — Per-User (no admin required) or All-Users install, 4 installer languages, optional auto-browser connection.
+- **Portable:** `CAA_Downloader_v2.6.2_Windows_Portable.zip` (`122.7 MB`) — extract anywhere and run `CAA Downloader.exe` (`portable.flag` keeps config inside `./data`).
 - **Lite installer:** `CAA_Downloader_Lite_Setup.exe` (`30.7 MB`) — the open-source edition.
-- **Browser Extension:** `CAA_Browser_Extension_v2.6.1_manual.zip` (Firefox: `CAA_Browser_Extension_v2.6.1_firefox.zip`) — load unpacked in Chrome, Edge, Brave, Opera, Vivaldi, or temporary/signed add-on in Firefox, then enable 1-click **Automatic browser connection** in Settings.
+- **Browser Extension:** `CAA_Browser_Extension_v2.6.2_manual.zip` (Firefox: `CAA_Browser_Extension_v2.6.2_firefox.zip`) — load unpacked in Chrome, Edge, Brave, Opera, Vivaldi, or temporary/signed add-on in Firefox, then enable 1-click **Automatic browser connection** in Settings.
 - **Verify SHA-256:** Compare against `SHA256SUMS.txt`:
   ```powershell
-  Get-FileHash .\CAA_Downloader_v2.6.1_Windows_Setup.exe -Algorithm SHA256
+  Get-FileHash .\CAA_Downloader_v2.6.2_Windows_Setup.exe -Algorithm SHA256
   ```
 
 ### Linux (x64) & macOS (Apple Silicon) — Available Now (`v2.6.0`)

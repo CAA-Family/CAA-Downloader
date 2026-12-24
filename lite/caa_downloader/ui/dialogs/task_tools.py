@@ -318,7 +318,7 @@ class ProxyRules:
         form.addRow(self.lbl_pac, self.le_pac)
         form.addRow(tr.tr("Without proxy") + ":", self.te_no_proxy)
 
-        def sync():
+        def sync(_index=0):
             on = mode_combo.currentData() == "pac"
             self.lbl_pac.setVisible(on)
             self.le_pac.setVisible(on)

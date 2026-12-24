@@ -6,19 +6,28 @@
 
 **Hızlı, modern ve çoklu bağlantılı indirme yöneticisi — Açık Kaynak Lite Sürümü (MIT) ve gelişmiş Yerel Korumalı Tam Sürüm (Ücretsiz).**
 
-[![Platform](https://img.shields.io/badge/Windows-Available%20(v2.6.1)-0D9488?style=for-the-badge)](https://github.com/CAA-Family/CAA-Downloader/releases/tag/v2.6.1)
+[![Platform](https://img.shields.io/badge/Windows-Available%20(v2.6.2)-0D9488?style=for-the-badge)](https://github.com/CAA-Family/CAA-Downloader/releases/tag/v2.6.2)
 [![Linux & macOS](https://img.shields.io/badge/Linux%20%26%20macOS-Available%20(v2.6.0)-0D9488?style=for-the-badge)](https://github.com/CAA-Family/CAA-Downloader/releases/tag/v2.6.0)
 [![Lite License](https://img.shields.io/badge/Lite%20Edition-Open%20Source%20(MIT)-10B981?style=for-the-badge)](lite/)
 [![Full Edition](https://img.shields.io/badge/Full%20Edition-Native%20Protected%20(Free)-6366F1?style=for-the-badge)](https://github.com/CAA-Family/CAA-Downloader/releases/latest)
 [![Telegram](https://img.shields.io/badge/Telegram-@CAA__Family-26A5E4?style=for-the-badge&logo=telegram&logoColor=white)](https://t.me/CAA_Family)
 
-[⬇️ v2.6.1 İndir](https://github.com/CAA-Family/CAA-Downloader/releases/latest) · [📋 Değişiklik Günlüğü](CHANGELOG.md) · [📂 Açık Kaynak Lite Kodu](lite/) · [📢 Telegram Kanalı](https://t.me/CAA_Family) · [👤 Geliştirici](https://t.me/CAA_Light) · [🌐 Tüm Bağlantılar](https://tg.moein-light.cv)
+[⬇️ v2.6.2 İndir](https://github.com/CAA-Family/CAA-Downloader/releases/latest) · [📋 Değişiklik Günlüğü](CHANGELOG.md) · [📂 Açık Kaynak Lite Kodu](lite/) · [📢 Telegram Kanalı](https://t.me/CAA_Family) · [👤 Geliştirici](https://t.me/CAA_Light) · [🌐 Tüm Bağlantılar](https://tg.moein-light.cv)
 
 </div>
 
 ---
 
-## ✨ `v2.6.1` Yenilikleri
+## ✨ `v2.6.2` Yenilikleri
+
+Windows için Full sürümün düzeltme yayını:
+
+- **Yazdığınız dosya adı korunur;** sunucudaki ad kullanılmaz.
+- **Yalnızca ses düğmeleri çalışır** (MP3, M4A, OPUS).
+- **Filimo indirmeleri,** ses ve altyazı seçiminden sonra başlar.
+- **Proxy alanları** ayarlarda seçilen moda uyar ve elle yazılan sağlama toplamı dikkate alınır.
+
+### `v2.6.1` ile gelenler
 
 - **YouTube, tarayıcı çerezleri okunamasa da çalışır;** gerekirse çerezleri tarayıcı eklentisi iletir.
 - **İptal, indirmeyi gerçekten durdurur** ve hata bildirimleri sınırlıdır.
@@ -59,12 +68,12 @@
 
 ## 🚀 Kurulum
 
-### Windows 10 / 11 (64-bit) — Hazır (`v2.6.1`)
-**[GitHub Releases (`v2.6.1`)](https://github.com/CAA-Family/CAA-Downloader/releases/tag/v2.6.1)** sayfasından indirin:
-- **Kurulum (Önerilen):** `CAA_Downloader_v2.6.1_Windows_Setup.exe` (`93.0 MB`)
-- **Taşınabilir (Portable):** `CAA_Downloader_v2.6.1_Windows_Portable.zip` (`122.7 MB`)
+### Windows 10 / 11 (64-bit) — Hazır (`v2.6.2`)
+**[GitHub Releases (`v2.6.2`)](https://github.com/CAA-Family/CAA-Downloader/releases/tag/v2.6.2)** sayfasından indirin:
+- **Kurulum (Önerilen):** `CAA_Downloader_v2.6.2_Windows_Setup.exe` (`93.0 MB`)
+- **Taşınabilir (Portable):** `CAA_Downloader_v2.6.2_Windows_Portable.zip` (`122.7 MB`)
 - **Lite kurulumu:** `CAA_Downloader_Lite_Setup.exe` (`30.7 MB`) — açık kaynak sürüm.
-- **Tarayıcı Eklentisi:** `CAA_Browser_Extension_v2.6.1_manual.zip` (Firefox: `CAA_Browser_Extension_v2.6.1_firefox.zip`) + bütünlük doğrulaması için `SHA256SUMS.txt`
+- **Tarayıcı Eklentisi:** `CAA_Browser_Extension_v2.6.2_manual.zip` (Firefox: `CAA_Browser_Extension_v2.6.2_firefox.zip`) + bütünlük doğrulaması için `SHA256SUMS.txt`
 
 ### Linux (x64) & macOS (Apple Silicon) — Hazır (`v2.6.0`)
 - **Linux, tek dosya:** `CAA_Downloader_v2.6.0_Linux_x64.AppImage` (`95.4 MB`) — `chmod +x` ile çalıştırılabilir yapın ve açın.

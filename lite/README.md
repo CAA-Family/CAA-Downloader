@@ -2,7 +2,7 @@
 
 A lightweight, fast, open-source multi-connection HTTP/HTTPS download manager for **Windows, Linux, and macOS** built with Python & PySide6 — including our **100% open-source Browser Extension & Native Messaging Host**.
 
-- **Version:** `v2.6.1`
+- **Version:** `v2.6.2`
 - **License:** MIT
 - **Platforms:** Windows 10/11, Linux (x64), macOS (Apple Silicon / Intel)
 - **Languages:** English, فارسی (RTL), Türkçe, Azərbaycanca

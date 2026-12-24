@@ -2,6 +2,22 @@
 
 All notable changes to **CAA Downloader** are documented in this file.
 
+## [2.6.2] — 2026-12-24
+
+A fix release for Windows. These things worked from source but not in the installed Full edition, because compiled code
+behaves differently.
+
+### Fixed in the Full edition
+- **File name:** a name typed in the download window was ignored and the name from the server was used.
+- **Audio only:** the MP3, M4A and OPUS buttons in the quality window did nothing.
+- **Filimo:** the download did not start after audio tracks and subtitles were chosen.
+- **Proxy settings:** the fields for a custom proxy and for a PAC script did not follow the chosen proxy mode while the
+  settings were open.
+- **Checksum:** the program did not notice that a checksum had been typed by hand.
+- A new test looks through the whole source for code that would only fail when compiled.
+
+The Lite edition was not affected; its installer only has the new version number.
+
 ## [2.6.1] — 2026-12-24
 
 Fixes for problems found in daily use of 2.6.0 on Windows.

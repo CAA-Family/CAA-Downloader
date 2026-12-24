@@ -6,13 +6,13 @@
 
 **دانلودمنیجر مدرن، سریع و چنداتصالی — در دو نسخهٔ اوپن‌سورس لایت (MIT) و نسخهٔ کامل محافظت‌شده (رایگان).**
 
-[![Platform](https://img.shields.io/badge/Windows-Available%20(v2.6.1)-0D9488?style=for-the-badge)](https://github.com/CAA-Family/CAA-Downloader/releases/tag/v2.6.1)
+[![Platform](https://img.shields.io/badge/Windows-Available%20(v2.6.2)-0D9488?style=for-the-badge)](https://github.com/CAA-Family/CAA-Downloader/releases/tag/v2.6.2)
 [![Linux & macOS](https://img.shields.io/badge/Linux%20%26%20macOS-Available%20(v2.6.0)-0D9488?style=for-the-badge)](https://github.com/CAA-Family/CAA-Downloader/releases/tag/v2.6.0)
 [![Lite License](https://img.shields.io/badge/Lite%20Edition-Open%20Source%20(MIT)-10B981?style=for-the-badge)](lite/)
 [![Full Edition](https://img.shields.io/badge/Full%20Edition-Native%20Protected%20(Free)-6366F1?style=for-the-badge)](https://github.com/CAA-Family/CAA-Downloader/releases/latest)
 [![Telegram](https://img.shields.io/badge/Telegram-@CAA__Family-26A5E4?style=for-the-badge&logo=telegram&logoColor=white)](https://t.me/CAA_Family)
 
-[⬇️ دانلود نسخه v2.6.1](https://github.com/CAA-Family/CAA-Downloader/releases/latest) · [📋 تغییرات نسخه](CHANGELOG.md) · [📂 سورس نسخهٔ لایت](lite/) · [📢 کانال تلگرام](https://t.me/CAA_Family) · [👤 ارتباط با توسعه‌دهنده](https://t.me/CAA_Light) · [🌐 کل آدرس‌های ما](https://tg.moein-light.cv)
+[⬇️ دانلود نسخه v2.6.2](https://github.com/CAA-Family/CAA-Downloader/releases/latest) · [📋 تغییرات نسخه](CHANGELOG.md) · [📂 سورس نسخهٔ لایت](lite/) · [📢 کانال تلگرام](https://t.me/CAA_Family) · [👤 ارتباط با توسعه‌دهنده](https://t.me/CAA_Light) · [🌐 کل آدرس‌های ما](https://tg.moein-light.cv)
 
 </div>
 
@@ -20,7 +20,16 @@
 
 <div dir="rtl">
 
-## ✨ تازه‌های نسخهٔ `v2.6.1`
+## ✨ تازه‌های نسخهٔ `v2.6.2`
+
+نسخهٔ اصلاحی برای نسخهٔ کامل ویندوز:
+
+- **نامی که برای فایل تایپ می‌کنید حفظ می‌شود** و نام سرور جای آن را نمی‌گیرد.
+- **دکمه‌های فقط‌صدا کار می‌کنند** (MP3، M4A، OPUS).
+- **دانلود فیلیمو** بعد از انتخاب صدا و زیرنویس شروع می‌شود.
+- **فیلدهای پروکسی** در تنظیمات با حالت انتخاب‌شده هماهنگ می‌شوند و چک‌سام تایپ‌شده در نظر گرفته می‌شود.
+
+### از نسخهٔ `v2.6.1`
 
 - **یوتیوب بدون نیاز به خواندن کوکی مرورگر کار می‌کند؛** در صورت لزوم افزونهٔ مرورگر کوکی را تحویل می‌دهد.
 - **لغو دانلود واقعاً آن را متوقف می‌کند** و تعداد اعلان‌های خطا محدود شده است.
@@ -43,7 +52,7 @@
 ## 📦 دو نسخه در یک مخزن (اوپن‌سورس و کلوزسورس)
 
 > - **نسخهٔ لایت — CAA Downloader Lite (اوپن‌سورس با مجوز MIT):** کل سورس‌کد در پوشهٔ [`lite/`](lite/) همین مخزن منتشر شده و شامل موتور چنداتصالی HTTP/2، دیتابیس SQLite، نوار پیشرفت Taskbar، ۲ تم مدرن و **افزونهٔ مرورگر ۱۰۰٪ اوپن‌سورس** است.
-> - **نسخهٔ کامل — CAA Downloader Full (باینری محافظت‌شده — رایگان):** در صفحهٔ [Releases](https://github.com/CAA-Family/CAA-Downloader/releases) به‌صورت نصاب (`CAA_Downloader_v2.6.1_Windows_Setup.exe`) و نسخهٔ پرتابل (`CAA_Downloader_v2.6.1_Windows_Portable.zip`) عرضه می‌شود و بسته‌های لینوکس و مک در نسخهٔ [`v2.6.0`](https://github.com/CAA-Family/CAA-Downloader/releases/tag/v2.6.0) هستند.
+> - **نسخهٔ کامل — CAA Downloader Full (باینری محافظت‌شده — رایگان):** در صفحهٔ [Releases](https://github.com/CAA-Family/CAA-Downloader/releases) به‌صورت نصاب (`CAA_Downloader_v2.6.2_Windows_Setup.exe`) و نسخهٔ پرتابل (`CAA_Downloader_v2.6.2_Windows_Portable.zip`) عرضه می‌شود و بسته‌های لینوکس و مک در نسخهٔ [`v2.6.0`](https://github.com/CAA-Family/CAA-Downloader/releases/tag/v2.6.0) هستند.
 
 | قابلیت | نسخهٔ لایت *(Open Source · MIT)* | نسخهٔ کامل *(محافظت‌شده · رایگان)* |
 | :--- | :---: | :---: |
@@ -67,15 +76,15 @@
 
 ## 🚀 راهنمای نصب و اجرا
 
-### ویندوز ۱۰ و ۱۱ (۶۴ بیتی) — آمادهٔ دانلود (`v2.6.1`)
-فایل‌ها را از صفحهٔ **[GitHub Releases (`v2.6.1`)](https://github.com/CAA-Family/CAA-Downloader/releases/tag/v2.6.1)** دریافت کنید:
-- **نصاب ویندوز (پیشنهادی):** `CAA_Downloader_v2.6.1_Windows_Setup.exe` (`93.0 MB`) — نصب بدون نیاز به دسترسی ادمین (Per-User) یا سراسری، با ۴ زبان و اتصال خودکار به مرورگرها.
-- **نسخهٔ پرتابل (بدون نصب):** `CAA_Downloader_v2.6.1_Windows_Portable.zip` (`122.7 MB`) — استخراج و اجرا (`portable.flag` تنظیمات را در پوشهٔ `./data` نگه می‌دارد).
+### ویندوز ۱۰ و ۱۱ (۶۴ بیتی) — آمادهٔ دانلود (`v2.6.2`)
+فایل‌ها را از صفحهٔ **[GitHub Releases (`v2.6.2`)](https://github.com/CAA-Family/CAA-Downloader/releases/tag/v2.6.2)** دریافت کنید:
+- **نصاب ویندوز (پیشنهادی):** `CAA_Downloader_v2.6.2_Windows_Setup.exe` (`93.0 MB`) — نصب بدون نیاز به دسترسی ادمین (Per-User) یا سراسری، با ۴ زبان و اتصال خودکار به مرورگرها.
+- **نسخهٔ پرتابل (بدون نصب):** `CAA_Downloader_v2.6.2_Windows_Portable.zip` (`122.7 MB`) — استخراج و اجرا (`portable.flag` تنظیمات را در پوشهٔ `./data` نگه می‌دارد).
 - **نصاب نسخهٔ لایت:** `CAA_Downloader_Lite_Setup.exe` (`30.7 MB`) — نسخهٔ اوپن‌سورس.
-- **افزونهٔ مرورگر:** `CAA_Browser_Extension_v2.6.1_manual.zip` (Firefox: `CAA_Browser_Extension_v2.6.1_firefox.zip`) — قابل نصب در Chrome، Edge، Brave، Opera، Vivaldi و Firefox؛ سپس در **تنظیمات ← پروکسی و شبکه** گزینهٔ اتصال خودکار مرورگر را فعال کنید.
+- **افزونهٔ مرورگر:** `CAA_Browser_Extension_v2.6.2_manual.zip` (Firefox: `CAA_Browser_Extension_v2.6.2_firefox.zip`) — قابل نصب در Chrome، Edge، Brave، Opera، Vivaldi و Firefox؛ سپس در **تنظیمات ← پروکسی و شبکه** گزینهٔ اتصال خودکار مرورگر را فعال کنید.
 - **بررسی اصالت فایل (`SHA256SUMS.txt`):**
   ```powershell
-  Get-FileHash .\CAA_Downloader_v2.6.1_Windows_Setup.exe -Algorithm SHA256
+  Get-FileHash .\CAA_Downloader_v2.6.2_Windows_Setup.exe -Algorithm SHA256
   ```
 
 ### لینوکس (`x64`) و مک (`Apple Silicon`) — آمادهٔ دانلود (`v2.6.0`)
